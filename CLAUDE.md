@@ -3,7 +3,7 @@
 Private AI model evaluation platform. Compare models, run blind battles, score outputs, track cost.
 
 ## Stack
-- Next.js 16 App Router (`src/app/`)
+- Next.js 14.2.18 App Router (`src/app/`) — pinned; Next 15/16 upgrade deferred (see ENTERPRISE_UPGRADE_SPEC.md §8)
 - React + TypeScript
 - Tailwind (config in `tailwind.config.ts`, tokens in `src/app/globals.css`)
 - lucide-react icons
@@ -26,7 +26,7 @@ Private AI model evaluation platform. Compare models, run blind battles, score o
 ## Key decisions
 - Single-user MVP — no auth.
 - Mock OpenRouter responses are deterministic by category; useful for offline demo.
-- All judgment + scoring persisted; aggregated model stats updated when a battle is saved.
+- All judgment + scoring persisted; **model aggregates are derived (not stored)** from saved battles via `src/lib/stats.ts` — single source of truth, no double-counting.
 - Blind reveal is gated on `Submit & Reveal` in `/results/[id]`.
 
 ## Adding real OpenRouter
