@@ -40,6 +40,26 @@ export default function PromptsPage() {
   const [category, setCategory] = useState<string>("all");
   const [difficulty, setDifficulty] = useState<string>("all");
   const [showArchived, setShowArchived] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  function toggleSelect(id: string) {
+    setSelected((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
+
+  function bulkArchive() {
+    selected.forEach((id) => updatePrompt(id, { archived: true }));
+    setSelected(new Set());
+  }
+
+  function bulkDelete() {
+    if (settings.confirmBeforeDeleting && !window.confirm(`Delete ${selected.size} prompt(s)?`)) return;
+    selected.forEach((id) => deletePrompt(id));
+    setSelected(new Set());
+  }
 
   const filtered = useMemo(() => {
     return prompts.filter((p) => {
@@ -170,8 +190,26 @@ export default function PromptsPage() {
             </div>
           </div>
 
+          {selected.size > 0 && (
+            <div className="flex items-center justify-between rounded-xl border border-brand-violet/40 bg-brand-violet/10 px-4 py-2.5 text-xs">
+              <span className="text-text-primary">{selected.size} selected</span>
+              <div className="flex items-center gap-2">
+                <button onClick={bulkArchive} className="btn-ghost text-xs">
+                  <Archive size={12} /> Archive
+                </button>
+                <button onClick={bulkDelete} className="btn-ghost text-xs text-status-danger">
+                  <Trash2 size={12} /> Delete
+                </button>
+                <button onClick={() => setSelected(new Set())} className="btn-ghost text-xs">
+                  <X size={12} /> Clear
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="panel overflow-hidden">
-            <div className="grid grid-cols-[1.5fr_0.8fr_0.6fr_0.7fr_0.7fr_0.6fr_140px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
+            <div className="grid grid-cols-[28px_1.5fr_0.8fr_0.6fr_0.7fr_0.7fr_0.6fr_140px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
+              <span />
               <span>Title</span>
               <span>Category</span>
               <span>Difficulty</span>
@@ -182,7 +220,14 @@ export default function PromptsPage() {
             </div>
             <div className="divide-y divide-border-subtle/60">
               {filtered.map((p) => (
-                <div key={p.id} className="grid grid-cols-[1.5fr_0.8fr_0.6fr_0.7fr_0.7fr_0.6fr_140px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
+                <div key={p.id} className="grid grid-cols-[28px_1.5fr_0.8fr_0.6fr_0.7fr_0.7fr_0.6fr_140px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(p.id)}
+                    onChange={() => toggleSelect(p.id)}
+                    className="h-4 w-4 accent-brand-violet"
+                    aria-label={`Select ${p.title}`}
+                  />
                   <Link href={`/prompts/${p.id}`} className="min-w-0">
                     <div className="truncate font-medium text-text-primary">{p.title}</div>
                     <div className="truncate text-[11px] text-text-muted">{p.body.slice(0, 80)}…</div>

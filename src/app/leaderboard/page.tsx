@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useStore, useModelStatsMap } from "@/lib/store";
 import { EMPTY_MODEL_STATS, type ModelStats } from "@/lib/stats";
+import { computeElo, ELO_BASE } from "@/lib/elo";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -30,6 +31,7 @@ const CATEGORY_TABS: PromptCategory[] = [
 interface RankEntry {
   m: Model;
   s: ModelStats;
+  elo: number;
   catScore?: number; // populated on a category tab
   catBattles?: number;
 }
@@ -65,6 +67,7 @@ const TABS: { id: Tab; label: string }[] = [
 export default function LeaderboardPage() {
   const { models, battles } = useStore();
   const statsMap = useModelStatsMap();
+  const eloMap = useMemo(() => computeElo(battles), [battles]);
   const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
   const [tab, setTab] = useState<Tab>("overall");
   const [provider, setProvider] = useState("all");
@@ -81,7 +84,7 @@ export default function LeaderboardPage() {
   );
 
   const ranked = useMemo<RankEntry[]>(() => {
-    let list: RankEntry[] = models.map((m) => ({ m, s: st(m.id) }));
+    let list: RankEntry[] = models.map((m) => ({ m, s: st(m.id), elo: eloMap.get(m.id) ?? ELO_BASE }));
     if (provider !== "all") list = list.filter((e) => e.m.provider === provider);
     if (tab === "open") list = list.filter((e) => e.m.openSource);
 
@@ -101,7 +104,7 @@ export default function LeaderboardPage() {
     }
     return list.filter((e) => e.s.battlesCount >= minBattles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, battles, tab, provider, minBattles, statsMap]);
+  }, [models, battles, tab, provider, minBattles, statsMap, eloMap]);
 
   const totalBattles = battles.filter((b) => b.status === "saved").length;
   const lastUpdate = battles[0]?.createdAt;
@@ -325,6 +328,11 @@ function Row({ i, e, tab }: { i: number; e: RankEntry; tab: Tab }) {
           <Stars value={score} size={11} />
           <span className="text-xs text-text-primary">{score.toFixed(2)}</span>
         </div>
+        {e.s.battlesCount > 0 && (
+          <div className="text-[10px] text-text-muted" title="Elo rating from pairwise outcomes">
+            Elo {Math.round(e.elo)}
+          </div>
+        )}
       </div>
       <div className="text-xs text-text-secondary">{winRate}%</div>
       <div className="text-xs text-text-secondary">{battleCount}</div>

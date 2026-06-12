@@ -90,6 +90,7 @@ export default function DashboardPage() {
   }, [battles]);
 
   const isEmpty = models.length === 0 && prompts.length === 0 && battles.length === 0;
+  const pendingCount = battles.filter((b) => b.status !== "saved").length;
 
   const recent = battles.slice(0, 5);
 
@@ -141,6 +142,16 @@ export default function DashboardPage() {
           </>
         }
       />
+
+      {pendingCount > 0 && (
+        <Link
+          href="/results"
+          className="flex items-center gap-2 rounded-xl border border-status-warning/40 bg-status-warning/10 px-4 py-2.5 text-xs text-status-warning hover:bg-status-warning/15"
+        >
+          <Flame size={14} />
+          {pendingCount} battle{pendingCount === 1 ? "" : "s"} awaiting evaluation — finish scoring so they count toward stats.
+        </Link>
+      )}
 
       <div className="grid grid-cols-12 gap-6">
         {/* HERO */}

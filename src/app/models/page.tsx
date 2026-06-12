@@ -12,16 +12,20 @@ import {
   Filter,
   Sparkles,
   Layers,
-  Loader2
+  Loader2,
+  Plus,
+  Archive,
+  Trash2
 } from "lucide-react";
 import { useStore, useModelStatsMap } from "@/lib/store";
 import { EMPTY_MODEL_STATS, type ModelStats } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
-import { Sparkline } from "@/components/ui/sparkline";
 import { Donut } from "@/components/ui/donut";
 import { IconBadge } from "@/components/ui/icon";
-import { cn, formatCurrency, formatRelative, welcomeGreeting } from "@/lib/utils";
+import { cn, formatCurrency, formatRelative, welcomeGreeting, uid } from "@/lib/utils";
 import { fetchOpenRouterCatalog, mergeCatalog } from "@/lib/openrouter";
+import { ModelEditor, type ModelDraft } from "@/components/models/model-editor";
+import { useSort, SortHeader } from "@/components/ui/sortable";
 import { ProviderLogo } from "@/components/ui/provider-logo";
 import { Stars } from "@/components/ui/stars";
 import type { DecisionStatus, Model } from "@/lib/types";
@@ -39,8 +43,40 @@ const STATUS_COLORS: Record<DecisionStatus, string> = {
 };
 
 export default function ModelsPage() {
-  const { models, toggleFavorite, settings, setCatalog, lastSyncedAt, notify } = useStore();
+  const { models, toggleFavorite, updateModel, addModel, deleteModel, settings, setCatalog, lastSyncedAt, notify } =
+    useStore();
   const statsMap = useModelStatsMap();
+  const [editorOpen, setEditorOpen] = useState(false);
+
+  function addCustomModel(d: ModelDraft) {
+    addModel({
+      id: uid("m"),
+      name: d.name.trim(),
+      provider: d.provider.trim(),
+      modelId: d.modelId.trim(),
+      description: d.description.trim() || undefined,
+      openSource: d.openSource,
+      free: d.free,
+      contextLength: d.contextLength,
+      inputPricePerMTok: d.inputPricePerMTok,
+      outputPricePerMTok: d.outputPricePerMTok,
+      capabilities: d.capabilities,
+      tags: [],
+      favorite: false,
+      decisionStatus: "unreviewed",
+      source: "custom",
+      addedAt: new Date().toISOString()
+    });
+  }
+
+  function archiveModel(m: Model) {
+    updateModel(m.id, { decisionStatus: m.decisionStatus === "archived" ? "unreviewed" : "archived" });
+  }
+
+  function removeModel(m: Model) {
+    if (settings.confirmBeforeDeleting && !window.confirm(`Delete custom model "${m.name}"?`)) return;
+    deleteModel(m.id);
+  }
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<string>("all");
   const [openSource, setOpenSource] = useState<string>("all");
@@ -112,9 +148,23 @@ export default function ModelsPage() {
     [models, lastSyncedAt]
   );
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const sort = useSort(
+    filtered,
+    {
+      name: (m) => m.name.toLowerCase(),
+      context: (m) => m.contextLength,
+      inPrice: (m) => m.inputPricePerMTok,
+      outPrice: (m) => m.outputPricePerMTok,
+      score: (m) => statsMap.get(m.id)?.avgScore ?? 0,
+      status: (m) => m.decisionStatus
+    },
+    "score",
+    "desc"
+  );
+
+  const pageCount = Math.max(1, Math.ceil(sort.sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
-  const pageRows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const pageRows = sort.sorted.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
   useEffect(() => {
     setPage(0);
@@ -171,6 +221,9 @@ export default function ModelsPage() {
         description="Browse, filter, and govern available models across providers."
         actions={
           <>
+            <button onClick={() => setEditorOpen(true)} className="btn-secondary">
+              <Plus size={14} /> Add custom
+            </button>
             <button onClick={refreshModels} disabled={syncing} className="btn-secondary">
               {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCcw size={14} />}
               {syncing ? "Syncing…" : "Refresh Models"}
@@ -295,15 +348,15 @@ export default function ModelsPage() {
 
           {/* Table */}
           <div className="panel overflow-hidden">
-            <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_64px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
+            <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_84px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
               <span></span>
-              <span>Model</span>
+              <SortHeader label="Model" sortKey="name" sort={sort} />
               <span>Type</span>
-              <span>Context</span>
-              <span>Price (in / out)</span>
+              <SortHeader label="Context" sortKey="context" sort={sort} />
+              <SortHeader label="In price" sortKey="inPrice" sort={sort} />
               <span>Capabilities</span>
-              <span>Score</span>
-              <span>Status</span>
+              <SortHeader label="Score" sortKey="score" sort={sort} />
+              <SortHeader label="Status" sortKey="status" sort={sort} />
               <span></span>
             </div>
             <div className="divide-y divide-border-subtle/60">
@@ -315,6 +368,8 @@ export default function ModelsPage() {
                   selected={selected.has(m.id)}
                   onSelect={() => toggleSelect(m.id)}
                   onFavorite={() => toggleFavorite(m.id)}
+                  onArchive={() => archiveModel(m)}
+                  onDelete={m.source === "custom" ? () => removeModel(m) : undefined}
                 />
               ))}
               {filtered.length === 0 && (
@@ -435,6 +490,8 @@ export default function ModelsPage() {
           </div>
         </aside>
       </div>
+
+      <ModelEditor open={editorOpen} onClose={() => setEditorOpen(false)} onSave={addCustomModel} />
     </div>
   );
 }
@@ -477,13 +534,17 @@ function ModelRow({
   stats,
   selected,
   onSelect,
-  onFavorite
+  onFavorite,
+  onArchive,
+  onDelete
 }: {
   m: Model;
   stats: ModelStats;
   selected: boolean;
   onSelect: () => void;
   onFavorite: () => void;
+  onArchive: () => void;
+  onDelete?: () => void;
 }) {
   const capChip: Record<string, string> = {
     text: "chip",
@@ -497,7 +558,7 @@ function ModelRow({
     tools: "chip-violet"
   };
   return (
-    <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_64px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
+    <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_84px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
       <input
         type="checkbox"
         checked={selected}
@@ -555,7 +616,7 @@ function ModelRow({
           {m.decisionStatus}
         </span>
       </div>
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end gap-0.5">
         <button
           onClick={onFavorite}
           className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-status-warning"
@@ -563,15 +624,23 @@ function ModelRow({
         >
           {m.favorite ? <Star size={14} className="fill-status-warning text-status-warning" /> : <StarOff size={14} />}
         </button>
-        {stats.scoreHistory.length >= 2 ? (
-          <Sparkline
-            data={stats.scoreHistory.slice(-10)}
-            width={40}
-            height={16}
-            color="#7c6cff"
-          />
-        ) : (
-          <div style={{ width: 40 }} />
+        <button
+          onClick={onArchive}
+          className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-text-primary"
+          aria-label={m.decisionStatus === "archived" ? "Unarchive model" : "Archive model"}
+          title={m.decisionStatus === "archived" ? "Unarchive" : "Archive"}
+        >
+          <Archive size={13} />
+        </button>
+        {onDelete && (
+          <button
+            onClick={onDelete}
+            className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-status-danger"
+            aria-label="Delete custom model"
+            title="Delete custom model"
+          >
+            <Trash2 size={13} />
+          </button>
         )}
       </div>
     </div>

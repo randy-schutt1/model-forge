@@ -6,6 +6,7 @@ interface RunOptions {
   models: Model[];
   useCase?: string;
   blindMode?: boolean;
+  rubricId?: string;
   apiKey?: string;
   onProgress?: (resp: BattleResponse) => void;
 }
@@ -80,6 +81,7 @@ export async function runBattle({
   models,
   useCase,
   blindMode = true,
+  rubricId,
   apiKey,
   onProgress
 }: RunOptions): Promise<Battle> {
@@ -180,6 +182,7 @@ export async function runBattle({
     status: "evaluating",
     totalCost,
     totalDurationMs,
-    useCase
+    useCase,
+    rubricId
   };
 }

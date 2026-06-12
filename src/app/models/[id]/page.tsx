@@ -7,9 +7,11 @@ import {
   ArrowLeft,
   Star,
   Swords,
-  Plus
+  Plus,
+  Pencil
 } from "lucide-react";
 import { useStore, useModelStats } from "@/lib/store";
+import { ModelEditor, type ModelDraft } from "@/components/models/model-editor";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -39,6 +41,23 @@ export default function ModelDetailPage() {
   const m = models.find((x) => x.id === id);
   const s = useModelStats(id);
   const [tagInput, setTagInput] = useState("");
+  const [editorOpen, setEditorOpen] = useState(false);
+
+  function saveEdits(d: ModelDraft) {
+    if (!m) return;
+    updateModel(m.id, {
+      name: d.name.trim(),
+      provider: d.provider.trim(),
+      modelId: m.source === "custom" ? d.modelId.trim() : m.modelId,
+      description: d.description.trim() || undefined,
+      inputPricePerMTok: d.inputPricePerMTok,
+      outputPricePerMTok: d.outputPricePerMTok,
+      contextLength: d.contextLength,
+      capabilities: d.capabilities,
+      openSource: d.openSource,
+      free: d.free
+    });
+  }
 
   const modelBattles = useMemo(
     () => battles.filter((b) => b.modelIds.includes(id)),
@@ -82,6 +101,9 @@ export default function ModelDetailPage() {
         description={m.description}
         actions={
           <>
+            <button onClick={() => setEditorOpen(true)} className="btn-secondary">
+              <Pencil size={14} /> Edit
+            </button>
             <button onClick={() => toggleFavorite(m.id)} className="btn-secondary">
               <Star
                 size={14}
@@ -277,6 +299,14 @@ export default function ModelDetailPage() {
           </div>
         </aside>
       </div>
+
+      <ModelEditor
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        onSave={saveEdits}
+        initial={m}
+        lockIdentity={m.source !== "custom"}
+      />
     </div>
   );
 }

@@ -185,6 +185,7 @@ function ArenaContent() {
         models: selectedModelList,
         useCase,
         blindMode,
+        rubricId: rubric,
         apiKey: settings.openRouterKey
       });
       saveBattle(battle);

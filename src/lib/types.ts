@@ -122,6 +122,7 @@ export interface Battle {
   blindMode: boolean;
   status: "running" | "evaluating" | "completed" | "saved";
   useCase?: string;
+  rubricId?: string; // which rubric was used to score this battle
 }
 
 export interface Settings {

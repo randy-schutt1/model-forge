@@ -59,12 +59,7 @@ export function AppEffects() {
       const t = e.target as HTMLElement | null;
       const typing =
         !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        const el = document.querySelector<HTMLInputElement>('input[placeholder^="Search models"]');
-        el?.focus();
-        return;
-      }
+      // Cmd/Ctrl+K is handled by the command palette.
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       switch (e.key.toLowerCase()) {
         case "b":
