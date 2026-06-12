@@ -39,7 +39,7 @@ const STATUS_COLORS: Record<DecisionStatus, string> = {
 };
 
 export default function ModelsPage() {
-  const { models, toggleFavorite, settings, setCatalog, lastSyncedAt } = useStore();
+  const { models, toggleFavorite, settings, setCatalog, lastSyncedAt, notify } = useStore();
   const statsMap = useModelStatsMap();
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<string>("all");
@@ -63,6 +63,14 @@ export default function ModelsPage() {
       const { models: merged, added, updated } = mergeCatalog(models, catalog, syncedAt);
       setCatalog(merged, syncedAt);
       setSyncMsg(`Synced ${catalog.length} models — ${added} new, ${updated} updated.`);
+      if (added > 0 && settings.notifications.newModels) {
+        notify({
+          kind: "sync",
+          title: `${added} new model${added === 1 ? "" : "s"} from OpenRouter`,
+          body: "Review them in the model library.",
+          href: "/models"
+        });
+      }
     } catch (err) {
       setSyncMsg(err instanceof Error ? `Sync failed: ${err.message}` : "Sync failed.");
     } finally {

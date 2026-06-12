@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Wallet,
   TrendingUp,
@@ -9,8 +9,8 @@ import {
   Sparkles,
   Layers
 } from "lucide-react";
-import { useStore, useModelStatsMap } from "@/lib/store";
-import { EMPTY_MODEL_STATS } from "@/lib/stats";
+import { useStore } from "@/lib/store";
+import { EMPTY_MODEL_STATS, computeModelStatsMap } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { ProgressRing } from "@/components/ui/ring";
@@ -22,13 +22,23 @@ import { cn, formatCurrency, formatCurrencyCompact } from "@/lib/utils";
 
 export default function CostsPage() {
   const { battles, models, settings } = useStore();
-  const statsMap = useModelStatsMap();
+  const [range, setRange] = useState<"7" | "30" | "90" | "all">("30");
+
+  // The report range scopes every aggregate on this page (incl. per-model stats).
+  const scoped = useMemo(() => {
+    if (range === "all") return battles;
+    const days = parseInt(range, 10);
+    const start = Date.now() - days * 86400_000;
+    return battles.filter((b) => new Date(b.createdAt).getTime() >= start);
+  }, [battles, range]);
+
+  const statsMap = useMemo(() => computeModelStatsMap(scoped), [scoped]);
   const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
 
-  const totalSpend = battles.reduce((s, b) => s + b.totalCost, 0);
-  const totalBattles = battles.length;
-  const totalResponses = battles.reduce((s, b) => s + b.responses.length, 0);
-  const totalTokens = battles.reduce(
+  const totalSpend = scoped.reduce((s, b) => s + b.totalCost, 0);
+  const totalBattles = scoped.length;
+  const totalResponses = scoped.reduce((s, b) => s + b.responses.length, 0);
+  const totalTokens = scoped.reduce(
     (s, b) => s + b.responses.reduce((s2, r) => s2 + r.inputTokens + r.outputTokens, 0),
     0
   );
@@ -47,13 +57,13 @@ export default function CostsPage() {
   const spendOverTime = useMemo(() => {
     const buckets = new Array(30).fill(0);
     const day0 = Date.now() - 29 * 86400_000;
-    for (const b of battles) {
+    for (const b of scoped) {
       const t = new Date(b.createdAt).getTime();
       const idx = Math.floor((t - day0) / 86400_000);
       if (idx >= 0 && idx < 30) buckets[idx] += b.totalCost;
     }
     return buckets;
-  }, [battles]);
+  }, [scoped]);
 
   const byProvider = useMemo(() => {
     const map = new Map<string, number>();
@@ -74,7 +84,7 @@ export default function CostsPage() {
 
   const byCategory = useMemo(() => {
     const map = new Map<string, number>();
-    for (const b of battles) {
+    for (const b of scoped) {
       map.set(b.promptCategory, (map.get(b.promptCategory) ?? 0) + b.totalCost);
     }
     const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#fb923c"];
@@ -83,7 +93,7 @@ export default function CostsPage() {
       value,
       color: palette[i % palette.length]
     }));
-  }, [battles]);
+  }, [scoped]);
 
   const topModels = useMemo(
     () =>
@@ -97,8 +107,8 @@ export default function CostsPage() {
   );
 
   const expensiveBattles = useMemo(
-    () => [...battles].sort((a, b) => b.totalCost - a.totalCost).slice(0, 4),
-    [battles]
+    () => [...scoped].sort((a, b) => b.totalCost - a.totalCost).slice(0, 4),
+    [scoped]
   );
 
   return (
@@ -109,7 +119,19 @@ export default function CostsPage() {
         description="Track spending, analyze usage, and optimize your testing budget."
         actions={
           <>
-            <button className="btn-secondary">Report Range</button>
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <span className="text-text-muted">Date range</span>
+              <select
+                className="input w-auto py-1.5"
+                value={range}
+                onChange={(e) => setRange(e.target.value as typeof range)}
+              >
+                <option value="7">Last 7 days</option>
+                <option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="all">All time</option>
+              </select>
+            </label>
             <Link href="/settings" className="btn-primary">
               <Wallet size={14} /> Adjust Budget
             </Link>

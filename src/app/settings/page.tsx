@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { APP_VERSION } from "@/lib/constants";
+import { STATE_VERSION } from "@/lib/migrate";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { cn, formatDate } from "@/lib/utils";
@@ -49,8 +50,34 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { settings, updateSettings, resetAll, models, prompts, battles } = useStore();
+  const store = useStore();
+  const { settings, updateSettings, resetAll, models, prompts, battles, rubrics } = store;
   const [tab, setTab] = useState<Tab>("general");
+
+  function exportData() {
+    const envelope = {
+      version: STATE_VERSION,
+      exportedAt: new Date().toISOString(),
+      state: {
+        models: store.models,
+        prompts: store.prompts,
+        battles: store.battles,
+        settings: store.settings,
+        notifications: store.notifications,
+        savedSetups: store.savedSetups,
+        rubrics: store.rubrics,
+        demoMode: store.demoMode,
+        lastSyncedAt: store.lastSyncedAt
+      }
+    };
+    const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `model-forge-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   // Real account metrics derived from the actual stored payload.
   const storageBytes =
@@ -77,7 +104,7 @@ export default function SettingsPage() {
   }
 
   function removeKey() {
-    if (!confirm("Remove the OpenRouter API key? Battles will use mock mode.")) return;
+    if (settings.confirmBeforeDeleting && !confirm("Remove the OpenRouter API key? Battles will use mock mode.")) return;
     updateSettings({ openRouterKey: undefined, openRouterKeyMasked: undefined });
     setTestResult(null);
   }
@@ -152,20 +179,6 @@ export default function SettingsPage() {
 
               <Card title="Display preferences" icon={<SettingsIcon size={14} />}>
                 <FieldGrid>
-                  <Field label="Theme">
-                    <select className="input" value={settings.theme} onChange={(e) => updateSettings({ theme: e.target.value as any })}>
-                      <option value="dark">Dark</option>
-                      <option value="light">Light</option>
-                      <option value="system">System</option>
-                    </select>
-                  </Field>
-                  <Field label="Language">
-                    <select className="input" value={settings.language} onChange={(e) => updateSettings({ language: e.target.value })}>
-                      <option>English</option>
-                      <option>Spanish</option>
-                      <option>French</option>
-                    </select>
-                  </Field>
                   <Field label="Default landing page">
                     <select className="input" value={settings.defaultLandingPage} onChange={(e) => updateSettings({ defaultLandingPage: e.target.value as any })}>
                       <option value="dashboard">Dashboard</option>
@@ -201,19 +214,21 @@ export default function SettingsPage() {
 
               <Card title="Defaults" icon={<Sparkles size={14} />}>
                 <FieldGrid>
-                  <Field label="Default evaluation mode">
-                    <select className="input" value={settings.defaultBattleMode} onChange={(e) => updateSettings({ defaultBattleMode: e.target.value as any })}>
-                      <option value="single">Blind battle</option>
-                      <option value="duel">Head-to-head duel</option>
-                      <option value="champion">Champion mode</option>
+                  <Field label="Default blind mode">
+                    <select
+                      className="input"
+                      value={settings.defaultBlindMode ? "on" : "off"}
+                      onChange={(e) => updateSettings({ defaultBlindMode: e.target.value === "on" })}
+                    >
+                      <option value="on">On — hide identities until submit</option>
+                      <option value="off">Off — show identities</option>
                     </select>
                   </Field>
                   <Field label="Default scoring rubric">
-                    <select className="input" value={settings.defaultRubric} onChange={(e) => updateSettings({ defaultRubric: e.target.value as any })}>
-                      <option value="standard">Standard (5 dims)</option>
-                      <option value="code">Code-focused</option>
-                      <option value="writing">Writing-focused</option>
-                      <option value="minimal">Minimal</option>
+                    <select className="input" value={settings.defaultRubric} onChange={(e) => updateSettings({ defaultRubric: e.target.value })}>
+                      {rubrics.map((r) => (
+                        <option key={r.id} value={r.id}>{r.name}</option>
+                      ))}
                     </select>
                   </Field>
                   <Field label="Default model filter">
@@ -234,7 +249,6 @@ export default function SettingsPage() {
 
               <Card title="Behavior" icon={<Activity size={14} />}>
                 <FieldGrid>
-                  <Toggle label="Auto-save" value={settings.autoSave} onChange={(v) => updateSettings({ autoSave: v })} />
                   <Toggle label="Confirm before deleting" value={settings.confirmBeforeDeleting} onChange={(v) => updateSettings({ confirmBeforeDeleting: v })} />
                   <Toggle label="Show cost estimates" value={settings.showCostEstimates} onChange={(v) => updateSettings({ showCostEstimates: v })} />
                   <Toggle label="Enable animations" value={settings.enableAnimations} onChange={(v) => updateSettings({ enableAnimations: v })} />
@@ -348,13 +362,24 @@ export default function SettingsPage() {
           {tab === "notifications" && (
             <Card title="Notifications" icon={<Bell size={14} />}>
               <p className="text-xs text-text-muted mb-3">
-                Choose which signals get surfaced as in-app or email notifications.
+                Choose which events appear in the in-app notification bell.
               </p>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                <Toggle label="Battle completed" value defaultOn />
-                <Toggle label="Budget threshold reached" value defaultOn />
-                <Toggle label="New model from a favorite provider" value defaultOn />
-                <Toggle label="Weekly digest" />
+                <Toggle
+                  label="Battle completed"
+                  value={settings.notifications.battleCompleted}
+                  onChange={(v) => updateSettings({ notifications: { ...settings.notifications, battleCompleted: v } })}
+                />
+                <Toggle
+                  label="Budget threshold reached"
+                  value={settings.notifications.budgetThreshold}
+                  onChange={(v) => updateSettings({ notifications: { ...settings.notifications, budgetThreshold: v } })}
+                />
+                <Toggle
+                  label="New models found on sync"
+                  value={settings.notifications.newModels}
+                  onChange={(v) => updateSettings({ notifications: { ...settings.notifications, newModels: v } })}
+                />
               </div>
             </Card>
           )}
@@ -386,10 +411,13 @@ export default function SettingsPage() {
                 Supabase in <code>.env.local</code> to enable cross-device sync.
               </p>
               <div className="mt-3 flex gap-2">
-                <button className="btn-secondary">
+                <button onClick={exportData} className="btn-secondary">
                   <FileDown size={14} /> Export data
                 </button>
               </div>
+              <p className="mt-2 text-[11px] text-text-muted">
+                Downloads a versioned JSON backup of all your models, prompts, battles, and settings.
+              </p>
             </Card>
           )}
 
@@ -429,7 +457,7 @@ export default function SettingsPage() {
               <button onClick={() => setTab("notifications")} className="btn-secondary w-full justify-start text-xs">
                 Notifications
               </button>
-              <button onClick={() => setTab("privacy")} className="btn-secondary w-full justify-start text-xs">
+              <button onClick={exportData} className="btn-secondary w-full justify-start text-xs">
                 Export your data
               </button>
             </div>

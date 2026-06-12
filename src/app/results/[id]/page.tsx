@@ -15,14 +15,14 @@ import {
   Eye,
   Swords
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useFormat } from "@/lib/store";
 import { PageHeader } from "@/components/shell/page-header";
 import { Empty } from "@/components/ui/empty";
 import { Stars } from "@/components/ui/stars";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
 import { ProviderLogo } from "@/components/ui/provider-logo";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import type {
   Battle,
   BattleJudgment,
@@ -50,7 +50,8 @@ function ResultDetailContent() {
   const { id } = useParams<{ id: string }>();
   const sp = useSearchParams();
   const router = useRouter();
-  const { battles, models, saveBattle, updateModel } = useStore();
+  const { battles, models, settings, saveBattle, updateModel, notify } = useStore();
+  const fmt = useFormat();
   const battle = battles.find((b) => b.id === id);
 
   // Local working copy for evaluation
@@ -127,12 +128,21 @@ function ResultDetailContent() {
 
   function submit() {
     if (!working) return;
+    const wasUnsaved = working.status !== "saved";
     const next: Battle = {
       ...working,
       notes,
       status: "saved"
     };
     saveBattle(next);
+    if (wasUnsaved && settings.notifications.battleCompleted) {
+      notify({
+        kind: "battle",
+        title: "Battle scored",
+        body: next.promptTitle,
+        href: `/results/${next.id}`
+      });
+    }
     setRevealed(true);
     router.replace(`/results/${working.id}`);
   }
@@ -161,7 +171,7 @@ function ResultDetailContent() {
       <PageHeader
         greeting="Result"
         title={working.promptTitle}
-        description={`Saved ${formatDate(working.createdAt)} • ${working.modelIds.length} models`}
+        description={`Saved ${fmt.date(working.createdAt)} • ${working.modelIds.length} models`}
         actions={
           <>
             <Link href={`/arena?prompt=${working.promptId}`} className="btn-secondary">

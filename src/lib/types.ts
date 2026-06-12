@@ -132,18 +132,55 @@ export interface Settings {
   warningThresholdPct: number;
   hardStop: boolean;
   expensiveTestThreshold: number;
-  defaultBattleMode: "single" | "duel" | "champion";
-  defaultRubric: "standard" | "code" | "writing" | "minimal";
+  defaultBlindMode: boolean;
+  defaultRubric: string; // rubric id (see Rubric); seeded with built-ins
   defaultPromptCategory: PromptCategory;
   defaultResponseFormat: "side" | "stack";
-  theme: "dark" | "light" | "system";
   defaultLandingPage: "dashboard" | "models" | "prompts" | "arena";
-  language: string;
   timezone: string;
   dateFormat: string;
   timeFormat: "12h" | "24h";
-  autoSave: boolean;
   confirmBeforeDeleting: boolean;
   showCostEstimates: boolean;
   enableAnimations: boolean;
+  notifications: {
+    battleCompleted: boolean;
+    budgetThreshold: boolean;
+    newModels: boolean;
+  };
+}
+
+export type NotificationKind = "battle" | "budget" | "sync";
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body?: string;
+  href?: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface SavedSetup {
+  id: string;
+  name: string;
+  promptId?: string;
+  modelIds: string[];
+  blindMode: boolean;
+  rubric: string;
+  useCase?: string;
+  createdAt: string;
+}
+
+export interface RubricDimension {
+  key: string;
+  label: string;
+  weight: number;
+}
+
+export interface Rubric {
+  id: string;
+  name: string;
+  dims: RubricDimension[];
 }

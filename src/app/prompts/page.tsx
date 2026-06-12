@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Swords,
@@ -83,6 +83,18 @@ export default function PromptsPage() {
     setEditing(null);
     setEditorOpen(true);
   }
+
+  // Open the editor when arriving via the "n" keyboard shortcut.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("mf_new_prompt")) {
+        sessionStorage.removeItem("mf_new_prompt");
+        openNew();
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   function openEdit(p: Prompt) {
     setEditing(p);

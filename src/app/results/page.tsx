@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Search, ListChecks, Swords, X } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useFormat } from "@/lib/store";
 import { PageHeader } from "@/components/shell/page-header";
 import { Empty } from "@/components/ui/empty";
-import { formatCurrency, formatDate, formatRelative } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 
 export default function ResultsPage() {
   const { battles, models } = useStore();
+  const fmt = useFormat();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [result, setResult] = useState("all");
@@ -114,7 +115,7 @@ export default function ResultsPage() {
                   </span>
                 </div>
                 <div className="text-xs font-semibold text-text-primary">{formatCurrency(b.totalCost)}</div>
-                <div className="text-xs text-text-muted">{formatRelative(b.createdAt)}</div>
+                <div className="text-xs text-text-muted">{fmt.relative(b.createdAt)}</div>
               </Link>
             );
           })}

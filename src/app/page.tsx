@@ -16,7 +16,7 @@ import {
   Trophy,
   TrendingDown
 } from "lucide-react";
-import { useStore, useModelStatsMap } from "@/lib/store";
+import { useStore, useModelStatsMap, useFormat } from "@/lib/store";
 import { EMPTY_MODEL_STATS } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -29,13 +29,13 @@ import {
   formatCurrency,
   formatCurrencyCompact,
   formatNumber,
-  formatRelative,
   welcomeGreeting
 } from "@/lib/utils";
 
 export default function DashboardPage() {
   const { models, prompts, battles, settings, loadDemoData } = useStore();
   const statsMap = useModelStatsMap();
+  const fmt = useFormat();
   const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
 
   const stats = useMemo(() => {
@@ -303,7 +303,7 @@ export default function DashboardPage() {
                     <div className="flex items-center gap-2 text-[11px] text-text-muted">
                       <span className="capitalize">{b.promptCategory}</span>
                       <span>•</span>
-                      <span>{formatRelative(b.createdAt)}</span>
+                      <span>{fmt.relative(b.createdAt)}</span>
                     </div>
                   </div>
                   <div className="hidden md:flex items-center gap-2">

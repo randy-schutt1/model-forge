@@ -5,7 +5,7 @@
 // drops the stale aggregate fields while preserving every user-authored field.
 
 import { defaultSettings } from "./seed-data";
-import type { Battle, Model, Prompt, Settings } from "./types";
+import type { AppNotification, Battle, Model, Prompt, Rubric, SavedSetup, Settings } from "./types";
 
 export const STORAGE_KEY = "model-forge-state-v2";
 export const LEGACY_KEYS = ["model-forge-state-v1"];
@@ -16,6 +16,9 @@ export interface PersistedState {
   prompts: Prompt[];
   battles: Battle[];
   settings: Settings;
+  notifications: AppNotification[];
+  savedSetups: SavedSetup[];
+  rubrics: Rubric[];
   demoMode: boolean;
   lastSyncedAt?: string;
 }
@@ -63,7 +66,16 @@ export function migrateState(parsed: unknown): Partial<PersistedState> {
   if (Array.isArray(p.battles)) {
     out.battles = p.battles as Battle[];
   }
-  out.settings = { ...defaultSettings, ...((p.settings as Partial<Settings>) ?? {}) };
+  const ps = (p.settings as Partial<Settings>) ?? {};
+  out.settings = {
+    ...defaultSettings,
+    ...ps,
+    notifications: { ...defaultSettings.notifications, ...(ps.notifications ?? {}) },
+    profile: { ...defaultSettings.profile, ...(ps.profile ?? {}) }
+  };
+  if (Array.isArray(p.notifications)) out.notifications = p.notifications as AppNotification[];
+  if (Array.isArray(p.savedSetups)) out.savedSetups = p.savedSetups as SavedSetup[];
+  if (Array.isArray(p.rubrics)) out.rubrics = p.rubrics as Rubric[];
   if (typeof p.demoMode === "boolean") out.demoMode = p.demoMode;
   if (typeof p.lastSyncedAt === "string") out.lastSyncedAt = p.lastSyncedAt;
 

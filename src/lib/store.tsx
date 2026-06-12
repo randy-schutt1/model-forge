@@ -14,8 +14,17 @@ import {
   seedModels,
   seedPrompts
 } from "./seed-data";
-import type { Battle, Model, Prompt, Settings } from "./types";
-import { uid } from "./utils";
+import type {
+  AppNotification,
+  Battle,
+  Model,
+  Prompt,
+  Rubric,
+  SavedSetup,
+  Settings
+} from "./types";
+import { uid, formatDateS, formatTimeS, formatRelativeS } from "./utils";
+import { BUILTIN_RUBRICS } from "./constants";
 import { STORAGE_KEY, loadPersistedState } from "./migrate";
 import {
   EMPTY_MODEL_STATS,
@@ -31,6 +40,9 @@ interface State {
   prompts: Prompt[];
   battles: Battle[];
   settings: Settings;
+  notifications: AppNotification[];
+  savedSetups: SavedSetup[];
+  rubrics: Rubric[];
   demoMode: boolean;
   lastSyncedAt?: string;
 }
@@ -54,6 +66,17 @@ interface StoreCtx extends State {
   deleteBattle: (id: string) => void;
   // Settings
   updateSettings: (patch: Partial<Settings>) => void;
+  // Notifications
+  notify: (n: Omit<AppNotification, "id" | "createdAt" | "read">) => void;
+  markNotificationsRead: () => void;
+  clearNotifications: () => void;
+  // Saved setups
+  addSavedSetup: (s: Omit<SavedSetup, "id" | "createdAt">) => void;
+  deleteSavedSetup: (id: string) => void;
+  // Rubrics
+  addRubric: (r: Omit<Rubric, "id">) => Rubric;
+  updateRubric: (id: string, patch: Partial<Rubric>) => void;
+  deleteRubric: (id: string) => void;
   // Demo mode
   loadDemoData: () => void;
   clearDemoData: () => void;
@@ -69,16 +92,19 @@ const initialState: State = {
   prompts: [],
   battles: [],
   settings: defaultSettings,
+  notifications: [],
+  savedSetups: [],
+  rubrics: BUILTIN_RUBRICS,
   demoMode: false
 };
 
 function demoState(): State {
   const addedAt = new Date().toISOString();
   return {
+    ...initialState,
     models: seedModels.map((m) => ({ ...m, source: "seed" as const, addedAt })),
     prompts: seedPrompts,
     battles: seedBattles,
-    settings: defaultSettings,
     demoMode: true
   };
 }
@@ -96,7 +122,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         models: parsed.models?.length ? parsed.models : s.models,
         prompts: parsed.prompts?.length ? parsed.prompts : s.prompts,
         battles: parsed.battles ?? s.battles,
-        settings: { ...defaultSettings, ...(parsed.settings ?? {}) },
+        settings: {
+          ...defaultSettings,
+          ...(parsed.settings ?? {}),
+          notifications: { ...defaultSettings.notifications, ...(parsed.settings?.notifications ?? {}) },
+          profile: { ...defaultSettings.profile, ...(parsed.settings?.profile ?? {}) }
+        },
+        notifications: parsed.notifications ?? s.notifications,
+        savedSetups: parsed.savedSetups ?? s.savedSetups,
+        rubrics: parsed.rubrics?.length ? parsed.rubrics : s.rubrics,
         demoMode: parsed.demoMode ?? s.demoMode,
         lastSyncedAt: parsed.lastSyncedAt ?? s.lastSyncedAt
       }));
@@ -212,6 +246,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
   }, []);
 
+  const notify = useCallback((n: Omit<AppNotification, "id" | "createdAt" | "read">) => {
+    const item: AppNotification = {
+      ...n,
+      id: uid("n"),
+      createdAt: new Date().toISOString(),
+      read: false
+    };
+    setState((s) => ({ ...s, notifications: [item, ...s.notifications].slice(0, 50) }));
+  }, []);
+
+  const markNotificationsRead = useCallback(() => {
+    setState((s) => ({
+      ...s,
+      notifications: s.notifications.map((n) => (n.read ? n : { ...n, read: true }))
+    }));
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setState((s) => ({ ...s, notifications: [] }));
+  }, []);
+
+  const addSavedSetup = useCallback((setup: Omit<SavedSetup, "id" | "createdAt">) => {
+    const item: SavedSetup = { ...setup, id: uid("setup"), createdAt: new Date().toISOString() };
+    setState((s) => ({ ...s, savedSetups: [item, ...s.savedSetups] }));
+  }, []);
+
+  const deleteSavedSetup = useCallback((id: string) => {
+    setState((s) => ({ ...s, savedSetups: s.savedSetups.filter((x) => x.id !== id) }));
+  }, []);
+
+  const addRubric = useCallback((r: Omit<Rubric, "id">) => {
+    const item: Rubric = { ...r, id: uid("rb") };
+    setState((s) => ({ ...s, rubrics: [...s.rubrics, item] }));
+    return item;
+  }, []);
+
+  const updateRubric = useCallback((id: string, patch: Partial<Rubric>) => {
+    setState((s) => ({
+      ...s,
+      rubrics: s.rubrics.map((r) => (r.id === id ? { ...r, ...patch } : r))
+    }));
+  }, []);
+
+  const deleteRubric = useCallback((id: string) => {
+    setState((s) => ({ ...s, rubrics: s.rubrics.filter((r) => r.id !== id) }));
+  }, []);
+
   const loadDemoData = useCallback(() => {
     setState((s) => ({ ...demoState(), settings: s.settings }));
   }, []);
@@ -250,6 +331,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateBattle,
       deleteBattle,
       updateSettings,
+      notify,
+      markNotificationsRead,
+      clearNotifications,
+      addSavedSetup,
+      deleteSavedSetup,
+      addRubric,
+      updateRubric,
+      deleteRubric,
       loadDemoData,
       clearDemoData,
       resetAll
@@ -270,6 +359,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateBattle,
       deleteBattle,
       updateSettings,
+      notify,
+      markNotificationsRead,
+      clearNotifications,
+      addSavedSetup,
+      deleteSavedSetup,
+      addRubric,
+      updateRubric,
+      deleteRubric,
       loadDemoData,
       clearDemoData,
       resetAll
@@ -305,4 +402,19 @@ export function usePromptStatsMap(): Map<string, PromptStats> {
 export function usePromptStats(promptId: string): PromptStats {
   const map = usePromptStatsMap();
   return map.get(promptId) ?? EMPTY_PROMPT_STATS;
+}
+
+// Settings-aware date/time formatters bound to the user's preferences.
+export function useFormat() {
+  const { settings } = useStore();
+  return useMemo(
+    () => ({
+      date: (d: string | Date) => formatDateS(d, settings),
+      time: (d: string | Date) => formatTimeS(d, settings),
+      relative: (d: string | Date) => formatRelativeS(d, settings),
+      dateTime: (d: string | Date) => `${formatDateS(d, settings)} · ${formatTimeS(d, settings)}`
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [settings.dateFormat, settings.timeFormat, settings.timezone]
+  );
 }

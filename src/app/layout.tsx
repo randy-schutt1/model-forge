@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { DemoBanner } from "@/components/shell/demo-banner";
 import { HydrationGate } from "@/components/shell/hydration-gate";
+import { AppEffects } from "@/components/shell/app-effects";
 
 export const metadata: Metadata = {
   title: "Model Forge — Private AI Model Bench",
@@ -21,6 +22,7 @@ export default function RootLayout({
     <html lang="en" className="dark">
       <body className="min-h-screen bg-bg-base text-text-primary antialiased">
         <StoreProvider>
+          <AppEffects />
           <div className="flex min-h-screen">
             <Sidebar />
             <div className="flex min-w-0 flex-1 flex-col">

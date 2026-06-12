@@ -602,18 +602,20 @@ export const defaultSettings: Settings = {
   warningThresholdPct: 80,
   hardStop: false,
   expensiveTestThreshold: 0.5,
-  defaultBattleMode: "single",
+  defaultBlindMode: true,
   defaultRubric: "standard",
   defaultPromptCategory: "coding",
   defaultResponseFormat: "side",
-  theme: "dark",
   defaultLandingPage: "dashboard",
-  language: "English",
   timezone: "America/New_York",
   dateFormat: "MMM D, YYYY",
   timeFormat: "12h",
-  autoSave: true,
   confirmBeforeDeleting: true,
   showCostEstimates: true,
-  enableAnimations: true
+  enableAnimations: true,
+  notifications: {
+    battleCompleted: true,
+    budgetThreshold: true,
+    newModels: true
+  }
 };

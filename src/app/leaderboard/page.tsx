@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const LB_PAGE_SIZE = 15;
 import {
   Trophy,
   Crown,
@@ -67,6 +69,11 @@ export default function LeaderboardPage() {
   const [tab, setTab] = useState<Tab>("overall");
   const [provider, setProvider] = useState("all");
   const [minBattles, setMinBattles] = useState(0);
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    setPage(0);
+  }, [tab, provider, minBattles]);
 
   const providers = useMemo(
     () => Array.from(new Set(models.map((m) => m.provider))).sort(),
@@ -98,6 +105,10 @@ export default function LeaderboardPage() {
 
   const totalBattles = battles.filter((b) => b.status === "saved").length;
   const lastUpdate = battles[0]?.createdAt;
+
+  const pageCount = Math.max(1, Math.ceil(ranked.length / LB_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = ranked.slice(safePage * LB_PAGE_SIZE, safePage * LB_PAGE_SIZE + LB_PAGE_SIZE);
 
   return (
     <div className="space-y-6">
@@ -165,8 +176,8 @@ export default function LeaderboardPage() {
               <span>Status</span>
             </div>
             <div className="divide-y divide-border-subtle/60">
-              {ranked.map((e, i) => (
-                <Row key={e.m.id} i={i} e={e} tab={tab} />
+              {pageRows.map((e, i) => (
+                <Row key={e.m.id} i={safePage * LB_PAGE_SIZE + i} e={e} tab={tab} />
               ))}
               {ranked.length === 0 && (
                 <div className="px-4 py-10 text-center text-sm text-text-muted">
@@ -175,11 +186,29 @@ export default function LeaderboardPage() {
               )}
             </div>
             <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2 text-[11px] text-text-muted">
-              <span>Showing {Math.min(ranked.length, 15)} of {ranked.length} models</span>
+              <span>
+                {ranked.length === 0
+                  ? "No models"
+                  : `${safePage * LB_PAGE_SIZE + 1}–${Math.min(ranked.length, (safePage + 1) * LB_PAGE_SIZE)} of ${ranked.length} models`}
+              </span>
               <span className="flex items-center gap-1">
-                <button className="rounded px-2 py-0.5 hover:bg-bg-hover">‹</button>
-                <span className="rounded bg-bg-elevated px-2 py-0.5 text-text-primary">1</span>
-                <button className="rounded px-2 py-0.5 hover:bg-bg-hover">›</button>
+                <button
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  disabled={safePage === 0}
+                  className="rounded px-2 py-0.5 hover:bg-bg-hover disabled:opacity-40"
+                >
+                  ‹
+                </button>
+                <span className="rounded bg-bg-elevated px-2 py-0.5 text-text-primary">
+                  {safePage + 1} / {pageCount}
+                </span>
+                <button
+                  onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                  disabled={safePage >= pageCount - 1}
+                  className="rounded px-2 py-0.5 hover:bg-bg-hover disabled:opacity-40"
+                >
+                  ›
+                </button>
               </span>
             </div>
           </div>
