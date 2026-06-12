@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useStore, useFormat } from "@/lib/store";
 import { formatCurrencyCompact } from "@/lib/utils";
+import { MobileNav } from "@/components/shell/mobile-nav";
 import { useMemo, useState } from "react";
 
 interface SearchHit {
@@ -77,7 +78,8 @@ export function Topbar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex items-center gap-4 border-b border-border-subtle bg-bg-base/85 px-5 py-3 backdrop-blur">
+    <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border-subtle bg-bg-base/85 px-5 py-3 backdrop-blur">
+      <MobileNav />
       <div className="flex flex-1 items-center gap-2">
         <div className="relative w-full max-w-md">
           <Search

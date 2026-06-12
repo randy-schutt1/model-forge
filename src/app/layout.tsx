@@ -7,6 +7,7 @@ import { DemoBanner } from "@/components/shell/demo-banner";
 import { HydrationGate } from "@/components/shell/hydration-gate";
 import { AppEffects } from "@/components/shell/app-effects";
 import { CommandPalette } from "@/components/shell/command-palette";
+import { ToastProvider } from "@/components/ui/toast";
 
 export const metadata: Metadata = {
   title: "Model Forge — Private AI Model Bench",
@@ -23,6 +24,7 @@ export default function RootLayout({
     <html lang="en" className="dark">
       <body className="min-h-screen bg-bg-base text-text-primary antialiased">
         <StoreProvider>
+          <ToastProvider>
           <AppEffects />
           <CommandPalette />
           <div className="flex min-h-screen">
@@ -38,6 +40,7 @@ export default function RootLayout({
               </main>
             </div>
           </div>
+          </ToastProvider>
         </StoreProvider>
       </body>
     </html>

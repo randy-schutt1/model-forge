@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useStore, usePromptStatsMap } from "@/lib/store";
 import { EMPTY_PROMPT_STATS } from "@/lib/stats";
+import { CHART_PALETTE } from "@/lib/palette";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
@@ -83,7 +84,7 @@ export default function PromptsPage() {
     for (const p of prompts) {
       if (!p.archived) map.set(p.category, (map.get(p.category) ?? 0) + 1);
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#fb923c"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({ label, value, color: palette[i % palette.length] }));
   }, [prompts]);
 

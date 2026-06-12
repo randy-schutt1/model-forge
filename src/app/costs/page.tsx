@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { EMPTY_MODEL_STATS, computeModelStatsMap } from "@/lib/stats";
+import { CHART_PALETTE } from "@/lib/palette";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { ProgressRing } from "@/components/ui/ring";
@@ -73,7 +74,7 @@ export default function CostsPage() {
         map.set(m.provider, (map.get(m.provider) ?? 0) + spend);
       }
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({
       label,
       value,
@@ -87,7 +88,7 @@ export default function CostsPage() {
     for (const b of scoped) {
       map.set(b.promptCategory, (map.get(b.promptCategory) ?? 0) + b.totalCost);
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#fb923c"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({
       label,
       value,

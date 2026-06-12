@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useStore, useModelStatsMap, useFormat } from "@/lib/store";
 import { EMPTY_MODEL_STATS } from "@/lib/stats";
+import { CHART_PALETTE } from "@/lib/palette";
 import { PageHeader } from "@/components/shell/page-header";
 import { Sparkline } from "@/components/ui/sparkline";
 import { Donut } from "@/components/ui/donut";
@@ -109,7 +110,7 @@ export default function DashboardPage() {
       .filter((m) => st(m.id).totalSpend > 0)
       .sort((a, b) => st(b.id).totalSpend - st(a.id).totalSpend)
       .slice(0, 5);
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399"];
+    const palette = CHART_PALETTE;
     return arr.map((m, i) => ({
       ...m,
       spend: st(m.id).totalSpend,
@@ -377,12 +378,14 @@ export default function DashboardPage() {
               </div>
             </div>
             <ProgressRing
-              value={budgetPct}
+              value={Math.min(100, budgetPct)}
               size={72}
               color={budgetPct > settings.warningThresholdPct ? "#f87171" : "#a78bfa"}
               label={
                 <div className="text-center">
-                  <div className="text-sm font-semibold text-text-primary">{budgetPct}%</div>
+                  <div className="text-sm font-semibold text-text-primary">
+                    {budgetPct > 100 ? ">100" : budgetPct}%
+                  </div>
                 </div>
               }
             />

@@ -80,6 +80,7 @@ interface StoreCtx extends State {
   // Demo mode
   loadDemoData: () => void;
   clearDemoData: () => void;
+  importState: (parsed: Partial<State>) => void;
   resetAll: () => void;
 }
 
@@ -138,13 +139,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
   }, []);
 
+  // Debounced persistence (300ms) so rapid edits (e.g. typing notes) don't
+  // re-serialize the whole state on every keystroke. Surfaces quota errors via
+  // a window event instead of silently dropping writes.
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // noop — quota handling added in hardening phase
-    }
+    const handle = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        const isQuota =
+          err instanceof DOMException &&
+          (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED");
+        if (isQuota && typeof window !== "undefined") {
+          window.dispatchEvent(new Event("mf:storage-full"));
+        }
+      }
+    }, 300);
+    return () => clearTimeout(handle);
   }, [state, hydrated]);
 
   const updateModel = useCallback((id: string, patch: Partial<Model>) => {
@@ -305,6 +317,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const importState = useCallback((parsed: Partial<State>) => {
+    setState((s) => ({
+      ...s,
+      ...parsed,
+      settings: {
+        ...defaultSettings,
+        ...(parsed.settings ?? s.settings),
+        notifications: { ...defaultSettings.notifications, ...(parsed.settings?.notifications ?? {}) },
+        profile: { ...defaultSettings.profile, ...(parsed.settings?.profile ?? {}) }
+      },
+      rubrics: parsed.rubrics?.length ? parsed.rubrics : s.rubrics
+    }));
+  }, []);
+
   const resetAll = useCallback(() => {
     setState({ ...initialState });
     try {
@@ -341,6 +367,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       deleteRubric,
       loadDemoData,
       clearDemoData,
+      importState,
       resetAll
     }),
     [
@@ -369,6 +396,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       deleteRubric,
       loadDemoData,
       clearDemoData,
+      importState,
       resetAll
     ]
   );

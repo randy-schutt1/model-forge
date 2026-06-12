@@ -8,6 +8,8 @@ interface RunOptions {
   blindMode?: boolean;
   rubricId?: string;
   apiKey?: string;
+  /** When true, run real calls via the server proxy even without a client key (server key). */
+  serverMode?: boolean;
   onProgress?: (resp: BattleResponse) => void;
 }
 
@@ -32,8 +34,20 @@ function makeMockContent(model: Model, prompt: Pick<Prompt, "body" | "category">
   return `${base}\n\n_Mock response from ${model.name} (${model.provider}). Tune model selection by connecting OpenRouter in Settings._`;
 }
 
+const TIMEOUT_MS = 60_000;
+
+class TimeoutError extends Error {
+  timeout = true;
+  constructor() {
+    super("Request timed out after 60s");
+    this.name = "TimeoutError";
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function callOpenRouter(opts: {
-  apiKey: string;
+  clientKey?: string;
   modelId: string;
   prompt: string;
 }): Promise<{
@@ -44,36 +58,54 @@ async function callOpenRouter(opts: {
   apiCost?: number;
 }> {
   const t0 = performance.now();
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${opts.apiKey}`,
-      "HTTP-Referer": "http://localhost:3019",
-      "X-Title": "Model Forge"
-    },
-    body: JSON.stringify({
-      model: opts.modelId,
-      messages: [{ role: "user", content: opts.prompt }],
-      // Ask OpenRouter to report real token usage and the actual credit cost.
-      usage: { include: true }
-    })
-  });
-  if (!res.ok) {
-    throw new Error(`OpenRouter ${res.status}: ${await res.text()}`);
+  // Calls go through the same-origin proxy (/api/openrouter) so the key can be
+  // server-held; the client key is forwarded only when no server key exists.
+  // One retry on 429/5xx with backoff; per-attempt 60s timeout via AbortController.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch("/api/openrouter", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: opts.modelId,
+          messages: [{ role: "user", content: opts.prompt }],
+          clientKey: opts.clientKey
+        })
+      });
+      clearTimeout(timer);
+      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+        await sleep(800);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`OpenRouter ${res.status}: ${await res.text()}`);
+      }
+      const json = await res.json();
+      const content = json?.choices?.[0]?.message?.content ?? "";
+      const inputTokens = json?.usage?.prompt_tokens ?? estimateTokens(opts.prompt);
+      const outputTokens = json?.usage?.completion_tokens ?? estimateTokens(content);
+      const apiCost = typeof json?.usage?.cost === "number" ? json.usage.cost : undefined;
+      return {
+        content,
+        latencyMs: Math.round(performance.now() - t0),
+        inputTokens,
+        outputTokens,
+        apiCost
+      };
+    } catch (err) {
+      clearTimeout(timer);
+      if (err instanceof Error && err.name === "AbortError") throw new TimeoutError();
+      if (attempt === 0) {
+        await sleep(800);
+        continue;
+      }
+      throw err;
+    }
   }
-  const json = await res.json();
-  const content = json?.choices?.[0]?.message?.content ?? "";
-  const inputTokens = json?.usage?.prompt_tokens ?? estimateTokens(opts.prompt);
-  const outputTokens = json?.usage?.completion_tokens ?? estimateTokens(content);
-  const apiCost = typeof json?.usage?.cost === "number" ? json.usage.cost : undefined;
-  return {
-    content,
-    latencyMs: Math.round(performance.now() - t0),
-    inputTokens,
-    outputTokens,
-    apiCost
-  };
+  throw new Error("OpenRouter request failed");
 }
 
 export async function runBattle({
@@ -83,8 +115,10 @@ export async function runBattle({
   blindMode = true,
   rubricId,
   apiKey,
+  serverMode = false,
   onProgress
 }: RunOptions): Promise<Battle> {
+  const realMode = Boolean(apiKey) || serverMode;
   const battleId = uid("b");
   const createdAt = new Date().toISOString();
 
@@ -102,9 +136,9 @@ export async function runBattle({
         let outputTokens: number;
         let apiCost: number | undefined;
 
-        if (apiKey) {
+        if (realMode) {
           const result = await callOpenRouter({
-            apiKey,
+            clientKey: apiKey,
             modelId: model.modelId,
             prompt: prompt.body
           });
@@ -131,12 +165,16 @@ export async function runBattle({
         const cost = apiCost != null ? apiCost : estimated;
         const costSource: "api" | "estimated" = apiCost != null ? "api" : "estimated";
 
+        const MAX_CONTENT = 200_000; // keep the evidence, but cap pathological outputs
+        const safeContent =
+          content.length > MAX_CONTENT ? `${content.slice(0, MAX_CONTENT)}\n\n…[truncated — ${content.length} chars]` : content;
+
         const resp: BattleResponse = {
           id: uid("r"),
           battleId,
           modelId: model.id,
           label,
-          content,
+          content: safeContent,
           status: "ok",
           latencyMs,
           inputTokens,
@@ -147,18 +185,20 @@ export async function runBattle({
         onProgress?.(resp);
         return resp;
       } catch (err) {
+        const isTimeout = !!(err && typeof err === "object" && "timeout" in err && (err as { timeout?: boolean }).timeout);
         const resp: BattleResponse = {
           id: uid("r"),
           battleId,
           modelId: model.id,
           label,
           content: "",
-          status: "failed",
+          status: isTimeout ? "timeout" : "failed",
           errorMessage: err instanceof Error ? err.message : String(err),
           latencyMs: 0,
           inputTokens: 0,
           outputTokens: 0,
-          cost: 0
+          cost: 0,
+          costSource: "estimated"
         };
         onProgress?.(resp);
         return resp;

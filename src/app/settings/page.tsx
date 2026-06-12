@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Key,
   Wallet,
@@ -19,11 +19,14 @@ import {
   KeyRound,
   Database,
   FileDown,
-  Activity
+  FileUp,
+  Activity,
+  ShieldCheck
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useToast } from "@/components/ui/toast";
 import { APP_VERSION } from "@/lib/constants";
-import { STATE_VERSION } from "@/lib/migrate";
+import { STATE_VERSION, migrateState } from "@/lib/migrate";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { cn, formatDate } from "@/lib/utils";
@@ -51,8 +54,24 @@ const TABS: { id: Tab; label: string }[] = [
 
 export default function SettingsPage() {
   const store = useStore();
-  const { settings, updateSettings, resetAll, models, prompts, battles, rubrics } = store;
+  const { settings, updateSettings, resetAll, models, prompts, battles, rubrics, importState } = store;
+  const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<Tab>("general");
+
+  async function importFile(file: File) {
+    try {
+      const text = await file.text();
+      const envelope = JSON.parse(text);
+      const raw = envelope?.state ?? envelope;
+      if (!raw || typeof raw !== "object") throw new Error("Unrecognized file");
+      if (!window.confirm("Importing will replace your current data. Continue?")) return;
+      importState(migrateState(raw));
+      toast.push("Data imported successfully.", "success");
+    } catch (err) {
+      toast.push(err instanceof Error ? `Import failed: ${err.message}` : "Import failed.", "error");
+    }
+  }
 
   function exportData() {
     const envelope = {
@@ -77,6 +96,7 @@ export default function SettingsPage() {
     a.download = `model-forge-export-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    toast.push("Exported your data to JSON.", "success");
   }
 
   // Real account metrics derived from the actual stored payload.
@@ -92,6 +112,20 @@ export default function SettingsPage() {
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<"ok" | "fail" | null>(null);
+  const [hasServerKey, setHasServerKey] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/openrouter")
+      .then((r) => r.json())
+      .then((j) => {
+        if (!cancelled) setHasServerKey(Boolean(j?.serverKey));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function saveKey() {
     if (!apiInput.trim()) return;
@@ -118,8 +152,10 @@ export default function SettingsPage() {
         headers: { Authorization: `Bearer ${settings.openRouterKey}` }
       });
       setTestResult(res.ok ? "ok" : "fail");
+      toast.push(res.ok ? "OpenRouter key verified." : "Key did not verify.", res.ok ? "success" : "error");
     } catch {
       setTestResult("fail");
+      toast.push("Could not reach OpenRouter.", "error");
     } finally {
       setTesting(false);
     }
@@ -260,6 +296,12 @@ export default function SettingsPage() {
           {tab === "api" && (
             <div className="space-y-4">
               <Card title="OpenRouter API key" icon={<KeyRound size={14} />}>
+                {hasServerKey && (
+                  <div className="mb-3 flex items-center gap-2 rounded-xl border border-status-success/30 bg-status-success/10 p-3 text-sm text-status-success">
+                    <ShieldCheck size={14} />
+                    <span>Server key active (recommended) — requests use the key from <code>.env.local</code>, never the browser.</span>
+                  </div>
+                )}
                 {settings.openRouterKeyMasked ? (
                   <div className="rounded-xl border border-status-success/30 bg-status-success/10 p-3 text-sm text-status-success">
                     <div className="flex items-center justify-between gap-3">
@@ -310,7 +352,8 @@ export default function SettingsPage() {
                   </button>
                 </div>
                 <p className="mt-2 text-[11px] text-text-muted">
-                  Stored locally in your browser. Never sent to any server other than OpenRouter.
+                  Stored in your browser and forwarded through this app&apos;s proxy to OpenRouter. For best security,
+                  set <code>OPENROUTER_API_KEY</code> in <code>.env.local</code> so the key never leaves the server.
                 </p>
               </Card>
 
@@ -414,9 +457,23 @@ export default function SettingsPage() {
                 <button onClick={exportData} className="btn-secondary">
                   <FileDown size={14} /> Export data
                 </button>
+                <button onClick={() => fileRef.current?.click()} className="btn-secondary">
+                  <FileUp size={14} /> Import data
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) importFile(f);
+                    e.target.value = "";
+                  }}
+                />
               </div>
               <p className="mt-2 text-[11px] text-text-muted">
-                Downloads a versioned JSON backup of all your models, prompts, battles, and settings.
+                Export downloads a versioned JSON backup. Import replaces your current data.
               </p>
             </Card>
           )}

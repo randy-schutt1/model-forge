@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useStore, useModelStatsMap } from "@/lib/store";
 import { EMPTY_MODEL_STATS, type ModelStats } from "@/lib/stats";
+import { CHART_PALETTE } from "@/lib/palette";
 import { PageHeader } from "@/components/shell/page-header";
 import { Donut } from "@/components/ui/donut";
 import { IconBadge } from "@/components/ui/icon";
@@ -186,7 +187,7 @@ export default function ModelsPage() {
         map.set(c, (map.get(c) ?? 0) + 1);
       }
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#f472b6", "#fb923c"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({
       label,
       value,

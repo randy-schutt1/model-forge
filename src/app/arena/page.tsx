@@ -22,6 +22,7 @@ import {
   Star
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
@@ -64,6 +65,7 @@ function ArenaContent() {
   const sp = useSearchParams();
   const { prompts, models, settings, battles, savedSetups, rubrics, saveBattle, addPrompt, addSavedSetup, deleteSavedSetup } =
     useStore();
+  const toast = useToast();
 
   const preselectedModels = (sp.get("models") ?? "").split(",").filter(Boolean);
   const preselectedPrompt = sp.get("prompt") ?? "";
@@ -93,6 +95,20 @@ function ArenaContent() {
   const [useCase, setUseCase] = useState("");
   const [rubric, setRubric] = useState<string>(settings.defaultRubric);
   const [running, setRunning] = useState(false);
+  const [hasServerKey, setHasServerKey] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/openrouter")
+      .then((r) => r.json())
+      .then((j) => {
+        if (!cancelled) setHasServerKey(Boolean(j?.serverKey));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (preselectedPrompt) setStep("models");
@@ -186,12 +202,24 @@ function ArenaContent() {
         useCase,
         blindMode,
         rubricId: rubric,
-        apiKey: settings.openRouterKey
+        apiKey: settings.openRouterKey,
+        serverMode: hasServerKey
       });
+      const okCount = battle.responses.filter((r) => r.status === "ok").length;
+      const failed = battle.responses.length - okCount;
+      if (okCount === 0) {
+        // Don't send a fully-failed battle to scoring; let the user retry.
+        toast.push("All models failed to respond. Check your API key or try again.", "error");
+        setRunning(false);
+        return;
+      }
+      if (failed > 0) {
+        toast.push(`${failed} model${failed === 1 ? "" : "s"} failed — scoring the rest.`, "info");
+      }
       saveBattle(battle);
       router.push(`/results/${battle.id}?evaluate=1`);
     } catch (err) {
-      console.error(err);
+      toast.push(err instanceof Error ? err.message : "Battle failed to run.", "error");
       setRunning(false);
     }
   }

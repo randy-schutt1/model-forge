@@ -105,16 +105,26 @@ export function mapOpenRouterModel(or: OpenRouterModel): CatalogModel {
 }
 
 const CATALOG_URL = "https://openrouter.ai/api/v1/models";
+const PROXY_URL = "/api/openrouter";
 
 export async function fetchOpenRouterCatalog(opts: { apiKey?: string; signal?: AbortSignal } = {}): Promise<CatalogModel[]> {
-  const res = await fetch(CATALOG_URL, {
-    headers: opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {},
-    signal: opts.signal
-  });
-  if (!res.ok) {
-    throw new Error(`OpenRouter catalog request failed (${res.status})`);
+  // Prefer the same-origin proxy (handles server key + avoids CORS); fall back
+  // to a direct call (the catalog endpoint is public) if the proxy is absent.
+  let json: { data?: OpenRouterModel[] } | null = null;
+  try {
+    const res = await fetch(PROXY_URL, { signal: opts.signal });
+    if (res.ok) json = await res.json();
+  } catch {
+    json = null;
   }
-  const json = await res.json();
+  if (!json || !Array.isArray(json.data)) {
+    const res = await fetch(CATALOG_URL, {
+      headers: opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {},
+      signal: opts.signal
+    });
+    if (!res.ok) throw new Error(`OpenRouter catalog request failed (${res.status})`);
+    json = await res.json();
+  }
   const list: OpenRouterModel[] = Array.isArray(json?.data) ? json.data : [];
   return list
     .filter((m) => typeof m.id === "string")

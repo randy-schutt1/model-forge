@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
+import { useToast } from "@/components/ui/toast";
 
 const LANDING_ROUTES: Record<string, string> = {
   models: "/models",
@@ -14,10 +15,17 @@ const LANDING_ROUTES: Record<string, string> = {
 // the budget-threshold notification.
 export function AppEffects() {
   const { settings, hydrated, battles, notify } = useStore();
+  const toast = useToast();
   const pathname = usePathname();
   const router = useRouter();
   const redirected = useRef(false);
   const overBudgetRef = useRef(false);
+
+  useEffect(() => {
+    const handler = () => toast.push("Storage full — export and prune old battles to free space.", "error");
+    window.addEventListener("mf:storage-full", handler);
+    return () => window.removeEventListener("mf:storage-full", handler);
+  }, [toast]);
 
   const budgetPct = useMemo(() => {
     const now = new Date();

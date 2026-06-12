@@ -2,32 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Layers,
-  ScrollText,
-  Swords,
-  ListChecks,
-  Trophy,
-  Wallet,
-  Settings,
-  Sparkles
-} from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { Sparkline } from "@/components/ui/sparkline";
 import { useStore } from "@/lib/store";
-
-const NAV = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/models", label: "Models", icon: Layers },
-  { href: "/prompts", label: "Prompts", icon: ScrollText },
-  { href: "/arena", label: "Battle Arena", icon: Swords },
-  { href: "/results", label: "Results", icon: ListChecks },
-  { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
-  { href: "/costs", label: "Costs", icon: Wallet },
-  { href: "/settings", label: "Settings", icon: Settings }
-];
+import { NAV } from "@/components/shell/nav-items";
 
 export function Sidebar() {
   const pathname = usePathname();
