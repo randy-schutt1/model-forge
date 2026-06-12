@@ -2,7 +2,7 @@
 
 Private AI model evaluation bench. Compare OpenRouter models with reusable prompts, run **blind battles**, score outputs against custom rubrics, and govern your AI stack by quality, speed, and cost.
 
-> Folder is `apps/Model Bench`; the app and repo are **Model Forge** (`model-forge`). Port **3019**.
+> Folder, app, and repo are all **Model Forge** (`apps/model-forge`). Port **3019**.
 
 ## Quick start
 
