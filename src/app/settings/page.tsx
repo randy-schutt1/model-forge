@@ -52,7 +52,6 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("general");
   const [apiInput, setApiInput] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [savedAt, setSavedAt] = useState<number>(0);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<"ok" | "fail" | null>(null);
 
@@ -63,7 +62,6 @@ export default function SettingsPage() {
       : "••••";
     updateSettings({ openRouterKey: apiInput.trim(), openRouterKeyMasked: masked });
     setApiInput("");
-    setSavedAt(Date.now());
     setTestResult(null);
   }
 
@@ -96,9 +94,9 @@ export default function SettingsPage() {
         title="Settings"
         description="Customize your experience and manage your preferences."
         actions={
-          <button onClick={() => setSavedAt(Date.now())} className="btn-primary">
-            <Save size={14} /> Save Changes
-          </button>
+          <span className="flex items-center gap-1.5 rounded-xl border border-border-subtle bg-bg-card px-3 py-1.5 text-xs text-text-muted">
+            <Check size={13} className="text-status-success" /> All changes saved automatically
+          </span>
         }
       />
 
@@ -442,12 +440,6 @@ export default function SettingsPage() {
               <Shortcut k="L" label="Leaderboard" />
             </ul>
           </div>
-
-          {savedAt > 0 && (
-            <div className="panel p-3 text-xs text-status-success">
-              <Check size={14} className="inline mr-1" /> Settings saved
-            </div>
-          )}
         </aside>
       </div>
     </div>

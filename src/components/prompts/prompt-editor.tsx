@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { Prompt, PromptCategory, PromptDifficulty } from "@/lib/types";
 
-type DraftPrompt = Omit<Prompt, "id" | "createdAt" | "battlesCount">;
+type DraftPrompt = Omit<Prompt, "id" | "createdAt">;
 
 const CATEGORIES: PromptCategory[] = [
   "coding", "writing", "reasoning", "design", "strategy", "translation", "data", "general"
@@ -36,7 +36,7 @@ export function PromptEditor({ open, onClose, onSave, initial }: Props) {
   useEffect(() => {
     if (open) {
       if (initial) {
-        const { id: _id, createdAt: _c, battlesCount: _b, lastUsedAt: _l, ...rest } = initial;
+        const { id: _id, createdAt: _c, ...rest } = initial;
         setDraft({ ...rest });
       } else {
         setDraft({

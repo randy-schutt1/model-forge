@@ -13,7 +13,8 @@ import {
   Sparkles,
   Layers
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useModelStatsMap } from "@/lib/store";
+import { EMPTY_MODEL_STATS, type ModelStats } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { Sparkline } from "@/components/ui/sparkline";
 import { Donut } from "@/components/ui/donut";
@@ -35,6 +36,7 @@ const STATUS_COLORS: Record<DecisionStatus, string> = {
 
 export default function ModelsPage() {
   const { models, toggleFavorite } = useStore();
+  const statsMap = useModelStatsMap();
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<string>("all");
   const [openSource, setOpenSource] = useState<string>("all");
@@ -222,6 +224,7 @@ export default function ModelsPage() {
                 <ModelRow
                   key={m.id}
                   m={m}
+                  stats={statsMap.get(m.id) ?? EMPTY_MODEL_STATS}
                   selected={selected.has(m.id)}
                   onSelect={() => toggleSelect(m.id)}
                   onFavorite={() => toggleFavorite(m.id)}
@@ -356,11 +359,13 @@ function Row({ label, value, accent = false }: { label: string; value: number | 
 
 function ModelRow({
   m,
+  stats,
   selected,
   onSelect,
   onFavorite
 }: {
   m: Model;
+  stats: ModelStats;
   selected: boolean;
   onSelect: () => void;
   onFavorite: () => void;
@@ -425,9 +430,9 @@ function ModelRow({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Stars value={m.avgScore} size={10} />
+        <Stars value={stats.avgScore} size={10} />
         <span className="text-xs font-semibold text-text-primary">
-          {m.avgScore > 0 ? m.avgScore.toFixed(1) : "—"}
+          {stats.avgScore > 0 ? stats.avgScore.toFixed(1) : "—"}
         </span>
       </div>
       <div>

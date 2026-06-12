@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Trophy,
@@ -39,6 +39,14 @@ const SCORE_DIMS: { key: keyof ResponseScores; label: string }[] = [
 ];
 
 export default function ResultDetailPage() {
+  return (
+    <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl bg-bg-elevated/40" />}>
+      <ResultDetailContent />
+    </Suspense>
+  );
+}
+
+function ResultDetailContent() {
   const { id } = useParams<{ id: string }>();
   const sp = useSearchParams();
   const router = useRouter();
@@ -138,9 +146,10 @@ export default function ResultDetailPage() {
     (a, b) => (b.scores?.overall ?? 0) - (a.scores?.overall ?? 0)
   );
 
+  // No fallback to top-scored — a winner only exists once a judgment is made.
   const winnerResp = working.winnerResponseId
     ? working.responses.find((r) => r.id === working.winnerResponseId)
-    : responsesSorted[0];
+    : undefined;
   const winnerModel = winnerResp ? modelFor(winnerResp) : null;
 
   return (
@@ -186,7 +195,11 @@ export default function ResultDetailPage() {
         <div className="panel col-span-6 md:col-span-3 p-5">
           <div className="text-[10px] uppercase tracking-wider text-text-muted">Score (winner)</div>
           <div className="mt-1 text-2xl font-semibold text-text-primary">
-            {(winnerResp?.scores?.overall ?? 0).toFixed(2)} <span className="text-base text-text-muted">/ 10</span>
+            {winnerResp ? (
+              <>{(winnerResp.scores?.overall ?? 0).toFixed(2)} <span className="text-base text-text-muted">/ 10</span></>
+            ) : (
+              <span className="text-text-muted">—</span>
+            )}
           </div>
           <Stars value={winnerResp?.scores?.overall ?? 0} />
         </div>
@@ -411,12 +424,18 @@ export default function ResultDetailPage() {
         <div className="panel col-span-12 md:col-span-4 p-5">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-medium text-text-primary">Battle configuration</span>
-            <button
-              onClick={() => setRevealed((v) => !v)}
-              className="btn-ghost text-xs"
-            >
-              {revealed ? <><Eye size={12} /> Revealed</> : <><EyeOff size={12} /> Blind</>}
-            </button>
+            {working.status === "saved" || !working.blindMode ? (
+              <button
+                onClick={() => setRevealed((v) => !v)}
+                className="btn-ghost text-xs"
+              >
+                {revealed ? <><Eye size={12} /> Revealed</> : <><EyeOff size={12} /> Blind</>}
+              </button>
+            ) : (
+              <span className="chip text-[10px]" title="Identities reveal after you submit your judgment">
+                <EyeOff size={12} /> Blind
+              </span>
+            )}
           </div>
           <ul className="space-y-2 text-xs">
             <RowMini label="Prompt category" value={working.promptCategory} />

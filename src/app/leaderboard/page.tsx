@@ -6,10 +6,10 @@ import {
   Trophy,
   Crown,
   Sparkles,
-  ArrowUpRight,
   Layers
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useModelStatsMap } from "@/lib/store";
+import { EMPTY_MODEL_STATS, type ModelStats } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -17,9 +17,35 @@ import { Donut } from "@/components/ui/donut";
 import { Stars } from "@/components/ui/stars";
 import { ProviderLogo } from "@/components/ui/provider-logo";
 import { cn, formatCurrency, seededSeries } from "@/lib/utils";
-import type { Model, PromptCategory } from "@/lib/types";
+import type { Battle, Model, PromptCategory } from "@/lib/types";
 
 type Tab = "overall" | PromptCategory | "value" | "open";
+
+const CATEGORY_TABS: PromptCategory[] = [
+  "coding", "writing", "reasoning", "design", "strategy", "translation", "data"
+];
+
+interface RankEntry {
+  m: Model;
+  s: ModelStats;
+  catScore?: number; // populated on a category tab
+  catBattles?: number;
+}
+
+// Mean overall score for one model within a single category (saved battles only).
+function categoryScore(battles: Battle[], modelId: string, cat: PromptCategory) {
+  const my = battles.filter(
+    (b) => b.status === "saved" && b.promptCategory === cat && b.responses.some((r) => r.modelId === modelId)
+  );
+  const scores = my
+    .flatMap((b) => b.responses.filter((r) => r.modelId === modelId))
+    .map((r) => r.scores?.overall ?? 0)
+    .filter((s) => s > 0);
+  return {
+    catBattles: my.length,
+    catScore: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0
+  };
+}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overall", label: "Overall" },
@@ -36,6 +62,8 @@ const TABS: { id: Tab; label: string }[] = [
 
 export default function LeaderboardPage() {
   const { models, battles } = useStore();
+  const statsMap = useModelStatsMap();
+  const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
   const [tab, setTab] = useState<Tab>("overall");
   const [provider, setProvider] = useState("all");
   const [minBattles, setMinBattles] = useState(0);
@@ -45,40 +73,30 @@ export default function LeaderboardPage() {
     [models]
   );
 
-  const ranked = useMemo(() => {
-    let list = [...models];
-    if (provider !== "all") list = list.filter((m) => m.provider === provider);
-    if (tab === "open") list = list.filter((m) => m.openSource);
+  const ranked = useMemo<RankEntry[]>(() => {
+    let list: RankEntry[] = models.map((m) => ({ m, s: st(m.id) }));
+    if (provider !== "all") list = list.filter((e) => e.m.provider === provider);
+    if (tab === "open") list = list.filter((e) => e.m.openSource);
+
     if (tab === "value") {
       list = list
-        .filter((m) => m.battlesCount > 0 && m.totalSpend > 0)
-        .sort((a, b) => b.avgScore / a.totalSpend - a.avgScore / b.totalSpend);
-    } else if (
-      ["coding", "writing", "reasoning", "design", "strategy", "translation", "data"].includes(
-        tab
-      )
-    ) {
+        .filter((e) => e.s.battlesCount > 0 && e.s.value > 0)
+        .sort((a, b) => b.s.value - a.s.value);
+    } else if (CATEGORY_TABS.includes(tab as PromptCategory)) {
       const cat = tab as PromptCategory;
       list = list
-        .map((m) => {
-          const myBattles = battles.filter(
-            (b) => b.promptCategory === cat && b.modelIds.includes(m.id)
-          );
-          const scores = myBattles
-            .flatMap((b) => b.responses.filter((r) => r.modelId === m.id))
-            .map((r) => r.scores?.overall ?? 0)
-            .filter((s) => s > 0);
-          const catScore = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
-          return { ...m, _catScore: catScore, _catBattles: myBattles.length };
-        })
-        .sort((a, b) => (b as any)._catScore - (a as any)._catScore);
+        .map((e) => ({ ...e, ...categoryScore(battles, e.m.id, cat) }))
+        .filter((e) => (e.catBattles ?? 0) > 0) // hide models with no battles in this category
+        .sort((a, b) => (b.catScore ?? 0) - (a.catScore ?? 0));
+      return list; // minBattles applies to overall counts; skip for category view
     } else {
-      list = list.sort((a, b) => b.avgScore - a.avgScore);
+      list = list.sort((a, b) => b.s.avgScore - a.s.avgScore);
     }
-    return list.filter((m) => m.battlesCount >= minBattles);
-  }, [models, battles, tab, provider, minBattles]);
+    return list.filter((e) => e.s.battlesCount >= minBattles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, battles, tab, provider, minBattles, statsMap]);
 
-  const totalBattles = battles.length;
+  const totalBattles = battles.filter((b) => b.status === "saved").length;
   const lastUpdate = battles[0]?.createdAt;
 
   return (
@@ -147,8 +165,8 @@ export default function LeaderboardPage() {
               <span>Status</span>
             </div>
             <div className="divide-y divide-border-subtle/60">
-              {ranked.map((m, i) => (
-                <Row key={m.id} i={i} m={m} tab={tab} />
+              {ranked.map((e, i) => (
+                <Row key={e.m.id} i={i} e={e} tab={tab} />
               ))}
               {ranked.length === 0 && (
                 <div className="px-4 py-10 text-center text-sm text-text-muted">
@@ -187,16 +205,11 @@ export default function LeaderboardPage() {
               <span className="text-sm font-medium text-text-primary">Top performance by category</span>
             </div>
             <ul className="space-y-1.5 text-xs">
-              {["coding", "writing", "reasoning", "design", "translation"].map((c) => {
+              {(["coding", "writing", "reasoning", "design", "translation"] as PromptCategory[]).map((c) => {
                 const top = [...models]
-                  .filter((m) =>
-                    battles.some(
-                      (b) =>
-                        b.promptCategory === c &&
-                        b.modelIds.includes(m.id)
-                    )
-                  )
-                  .sort((a, b) => b.avgScore - a.avgScore)[0];
+                  .map((m) => ({ m, ...categoryScore(battles, m.id, c) }))
+                  .filter((e) => e.catBattles > 0)
+                  .sort((a, b) => b.catScore - a.catScore)[0]?.m;
                 return (
                   <li key={c} className="flex items-center justify-between rounded-md px-1 py-0.5">
                     <span className="capitalize text-text-muted">{c}</span>
@@ -245,8 +258,13 @@ export default function LeaderboardPage() {
   );
 }
 
-function Row({ i, m, tab }: { i: number; m: Model; tab: Tab }) {
-  const winRate = Math.round((m.wins / Math.max(1, m.battlesCount)) * 100);
+function Row({ i, e, tab }: { i: number; e: RankEntry; tab: Tab }) {
+  const { m, s } = e;
+  const isCat = e.catScore !== undefined;
+  const isValue = tab === "value";
+  const score = isCat ? (e.catScore ?? 0) : s.avgScore;
+  const battleCount = isCat ? (e.catBattles ?? 0) : s.battlesCount;
+  const winRate = Math.round(s.winRate * 100);
   return (
     <Link
       href={`/models/${m.id}`}
@@ -275,14 +293,14 @@ function Row({ i, m, tab }: { i: number; m: Model; tab: Tab }) {
       </div>
       <div>
         <div className="flex items-center gap-2">
-          <Stars value={m.avgScore} size={11} />
-          <span className="text-xs text-text-primary">{m.avgScore.toFixed(2)}</span>
+          <Stars value={score} size={11} />
+          <span className="text-xs text-text-primary">{score.toFixed(2)}</span>
         </div>
       </div>
       <div className="text-xs text-text-secondary">{winRate}%</div>
-      <div className="text-xs text-text-secondary">{m.battlesCount}</div>
+      <div className="text-xs text-text-secondary">{battleCount}</div>
       <div className="text-xs text-text-secondary">
-        {formatCurrency(m.totalSpend / Math.max(1, m.battlesCount))}
+        {s.avgCostPerBattle > 0 ? formatCurrency(s.avgCostPerBattle) : "—"}
       </div>
       <div className="flex items-center gap-1">
         <Sparkline
@@ -291,9 +309,17 @@ function Row({ i, m, tab }: { i: number; m: Model; tab: Tab }) {
           height={18}
           color="#22d3ee"
         />
-        <span className="text-[11px] text-text-secondary">{(m.avgLatencyMs / 1000).toFixed(1)}s</span>
+        <span className="text-[11px] text-text-secondary">
+          {s.avgLatencyMs ? `${(s.avgLatencyMs / 1000).toFixed(1)}s` : "—"}
+        </span>
       </div>
-      <div className="text-xs capitalize text-text-secondary">{m.bestCategory ?? "—"}</div>
+      <div className="text-xs text-text-secondary">
+        {isValue ? (
+          <span className="text-brand-glow">{s.value.toFixed(1)}<span className="text-text-muted">/$</span></span>
+        ) : (
+          <span className="capitalize">{s.bestCategory ?? "—"}</span>
+        )}
+      </div>
       <div>
         <span
           className={cn(

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Pencil, Swords, Copy, Archive } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, usePromptStats } from "@/lib/store";
 import { PageHeader } from "@/components/shell/page-header";
 import { Empty } from "@/components/ui/empty";
 import { PromptEditor } from "@/components/prompts/prompt-editor";
@@ -15,6 +15,7 @@ export default function PromptDetailPage() {
   const router = useRouter();
   const { prompts, battles, updatePrompt, duplicatePrompt } = useStore();
   const p = prompts.find((x) => x.id === id);
+  const ps = usePromptStats(id);
   const [editing, setEditing] = useState(false);
 
   const promptBattles = useMemo(
@@ -120,8 +121,8 @@ export default function PromptDetailPage() {
               <Row label="Difficulty" value={p.difficulty} />
               <Row label="Expected output" value={p.expectedOutput} />
               <Row label="Created" value={formatDate(p.createdAt)} />
-              <Row label="Last used" value={p.lastUsedAt ? formatRelative(p.lastUsedAt) : "—"} />
-              <Row label="Battles" value={String(p.battlesCount)} />
+              <Row label="Last used" value={ps.lastUsedAt ? formatRelative(ps.lastUsedAt) : "—"} />
+              <Row label="Battles" value={String(ps.battlesCount)} />
               <Row label="Archived" value={p.archived ? "Yes" : "No"} />
             </ul>
             <div className="mt-3 flex flex-wrap gap-1">

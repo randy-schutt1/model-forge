@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   Swords,
   Plus,
@@ -32,7 +32,34 @@ import type { Battle, Model, Prompt, PromptCategory } from "@/lib/types";
 
 type Step = "prompt" | "models" | "settings";
 
+function ArenaSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="h-16 animate-pulse rounded-2xl bg-bg-elevated/60" />
+      <div className="h-12 animate-pulse rounded-2xl bg-bg-elevated/40" />
+      <div className="grid grid-cols-12 gap-6">
+        <div className="col-span-12 space-y-4 lg:col-span-9">
+          <div className="h-64 animate-pulse rounded-2xl bg-bg-elevated/40" />
+          <div className="h-64 animate-pulse rounded-2xl bg-bg-elevated/40" />
+        </div>
+        <div className="col-span-12 space-y-4 lg:col-span-3">
+          <div className="h-40 animate-pulse rounded-2xl bg-bg-elevated/40" />
+          <div className="h-40 animate-pulse rounded-2xl bg-bg-elevated/40" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ArenaPage() {
+  return (
+    <Suspense fallback={<ArenaSkeleton />}>
+      <ArenaContent />
+    </Suspense>
+  );
+}
+
+function ArenaContent() {
   const router = useRouter();
   const sp = useSearchParams();
   const { prompts, models, settings, saveBattle, addPrompt } = useStore();

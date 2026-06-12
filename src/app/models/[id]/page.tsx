@@ -9,7 +9,7 @@ import {
   Swords,
   Plus
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useModelStats } from "@/lib/store";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -37,6 +37,7 @@ export default function ModelDetailPage() {
   const router = useRouter();
   const { models, battles, updateModel, toggleFavorite } = useStore();
   const m = models.find((x) => x.id === id);
+  const s = useModelStats(id);
   const [tagInput, setTagInput] = useState("");
 
   const modelBattles = useMemo(
@@ -100,10 +101,10 @@ export default function ModelDetailPage() {
           <div className="panel p-5">
             <h3 className="mb-3 text-sm font-medium text-text-primary">Overview</h3>
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-              <Stat label="Avg score" value={m.avgScore ? m.avgScore.toFixed(2) : "—"} />
-              <Stat label="Battles" value={m.battlesCount.toString()} />
-              <Stat label="Win rate" value={`${Math.round((m.wins / Math.max(1, m.battlesCount)) * 100)}%`} />
-              <Stat label="Avg latency" value={`${(m.avgLatencyMs / 1000).toFixed(1)}s`} />
+              <Stat label="Avg score" value={s.avgScore ? s.avgScore.toFixed(2) : "—"} />
+              <Stat label="Battles" value={s.battlesCount.toString()} />
+              <Stat label="Win rate" value={`${Math.round(s.winRate * 100)}%`} />
+              <Stat label="Avg latency" value={s.avgLatencyMs ? `${(s.avgLatencyMs / 1000).toFixed(1)}s` : "—"} />
             </div>
             <div className="mt-4">
               <Sparkline
@@ -123,7 +124,7 @@ export default function ModelDetailPage() {
               <Stat label="Input / M tokens" value={m.free ? "Free" : formatCurrency(m.inputPricePerMTok)} />
               <Stat label="Output / M tokens" value={m.free ? "Free" : formatCurrency(m.outputPricePerMTok)} />
               <Stat label="Context length" value={`${(m.contextLength / 1000).toFixed(0)}K`} />
-              <Stat label="Total spend" value={formatCurrency(m.totalSpend)} />
+              <Stat label="Total spend" value={formatCurrency(s.totalSpend)} />
             </div>
           </div>
 
@@ -248,22 +249,22 @@ export default function ModelDetailPage() {
           <div className="panel p-5">
             <div className="mb-3 text-sm font-medium text-text-primary">Performance breakdown</div>
             <div className="space-y-2">
-              <Bar label="Wins" value={m.wins} max={m.battlesCount} color="#34d399" />
-              <Bar label="Ties" value={m.ties} max={m.battlesCount} color="#22d3ee" />
-              <Bar label="Losses" value={m.losses} max={m.battlesCount} color="#f87171" />
+              <Bar label="Wins" value={s.wins} max={s.battlesCount} color="#34d399" />
+              <Bar label="Ties" value={s.ties} max={s.battlesCount} color="#22d3ee" />
+              <Bar label="Losses" value={s.losses} max={s.battlesCount} color="#f87171" />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <Stat label="Best category" value={m.bestCategory ?? "—"} />
-              <Stat label="Last tested" value={m.lastTestedAt ? formatRelative(m.lastTestedAt) : "—"} />
+              <Stat label="Best category" value={s.bestCategory ?? "—"} />
+              <Stat label="Last tested" value={s.lastTestedAt ? formatRelative(s.lastTestedAt) : "—"} />
             </div>
           </div>
 
           <div className="panel p-5">
             <div className="mb-3 text-sm font-medium text-text-primary">Rating</div>
             <div className="flex items-center gap-3">
-              <Stars value={m.avgScore} size={16} />
+              <Stars value={s.avgScore} size={16} />
               <span className="text-2xl font-semibold text-text-primary">
-                {m.avgScore ? m.avgScore.toFixed(2) : "—"}
+                {s.avgScore ? s.avgScore.toFixed(2) : "—"}
               </span>
               <span className="text-xs text-text-muted">/ 10</span>
             </div>

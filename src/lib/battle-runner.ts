@@ -102,7 +102,7 @@ export async function runBattle({
           outputTokens = result.outputTokens;
         } else {
           // Mock: simulate latency variation per model
-          const base = model.avgLatencyMs > 0 ? model.avgLatencyMs : 1800;
+          const base = 1800;
           const jitter = base * (0.7 + Math.random() * 0.6);
           await new Promise((r) => setTimeout(r, Math.min(1200, jitter / 3)));
           content = makeMockContent(model, prompt);

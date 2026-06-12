@@ -15,7 +15,8 @@ import {
   Sparkles,
   Trophy
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useModelStatsMap } from "@/lib/store";
+import { EMPTY_MODEL_STATS } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { Sparkline } from "@/components/ui/sparkline";
 import { Donut } from "@/components/ui/donut";
@@ -34,28 +35,31 @@ import {
 
 export default function DashboardPage() {
   const { models, prompts, battles, settings } = useStore();
+  const statsMap = useModelStatsMap();
+  const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
 
   const stats = useMemo(() => {
-    const totalBattles = battles.length;
+    const totalBattles = battles.filter((b) => b.status === "saved").length;
     const totalModels = models.length;
     const totalPrompts = prompts.length;
     const totalSpend = battles.reduce((s, b) => s + b.totalCost, 0);
 
     const best = [...models]
-      .filter((m) => m.battlesCount >= 3)
-      .sort((a, b) => b.avgScore - a.avgScore)[0];
+      .filter((m) => st(m.id).battlesCount >= 3)
+      .sort((a, b) => st(b.id).avgScore - st(a.id).avgScore)[0];
     const bestValue = [...models]
-      .filter((m) => m.battlesCount >= 3 && m.totalSpend > 0)
-      .sort((a, b) => b.avgScore / (b.totalSpend + 1) - a.avgScore / (a.totalSpend + 1))[0];
+      .filter((m) => st(m.id).battlesCount >= 3 && st(m.id).totalSpend > 0)
+      .sort((a, b) => st(b.id).value - st(a.id).value)[0];
     const bestCoding = [...models]
-      .filter((m) => m.capabilities.includes("code"))
-      .sort((a, b) => b.avgScore - a.avgScore)[0];
+      .filter((m) => m.capabilities.includes("code") && st(m.id).battlesCount > 0)
+      .sort((a, b) => st(b.id).avgScore - st(a.id).avgScore)[0];
     const fastest = [...models]
-      .filter((m) => m.battlesCount >= 3)
-      .sort((a, b) => a.avgLatencyMs - b.avgLatencyMs)[0];
+      .filter((m) => st(m.id).battlesCount >= 3)
+      .sort((a, b) => st(a.id).avgLatencyMs - st(b.id).avgLatencyMs)[0];
 
     return { totalBattles, totalModels, totalPrompts, totalSpend, best, bestValue, bestCoding, fastest };
-  }, [models, prompts, battles]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, prompts, battles, statsMap]);
 
   const monthSpend = useMemo(() => {
     const now = new Date();
@@ -74,19 +78,27 @@ export default function DashboardPage() {
   const top5 = useMemo(
     () =>
       [...models]
-        .sort((a, b) => b.avgScore - a.avgScore)
+        .filter((m) => st(m.id).battlesCount > 0)
+        .sort((a, b) => st(b.id).avgScore - st(a.id).avgScore)
         .slice(0, 5),
-    [models]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [models, statsMap]
   );
 
   const spendByModel = useMemo(() => {
     const arr = [...models]
-      .filter((m) => m.totalSpend > 0)
-      .sort((a, b) => b.totalSpend - a.totalSpend)
+      .filter((m) => st(m.id).totalSpend > 0)
+      .sort((a, b) => st(b.id).totalSpend - st(a.id).totalSpend)
       .slice(0, 5);
     const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399"];
-    return arr.map((m, i) => ({ ...m, color: palette[i % palette.length] }));
-  }, [models]);
+    return arr.map((m, i) => ({
+      ...m,
+      spend: st(m.id).totalSpend,
+      battles: st(m.id).battlesCount,
+      color: palette[i % palette.length]
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, statsMap]);
 
   return (
     <div className="space-y-6">
@@ -217,7 +229,7 @@ export default function DashboardPage() {
                   />
                   <div className="text-right">
                     <div className="text-sm font-semibold text-text-primary">
-                      {model.avgScore.toFixed(2)}
+                      {st(model.id).avgScore.toFixed(2)}
                     </div>
                     <div className="text-[10px] text-text-muted">/ 10</div>
                   </div>
@@ -363,12 +375,12 @@ export default function DashboardPage() {
             <Donut
               size={140}
               thickness={20}
-              data={spendByModel.map((m) => ({ label: m.name, value: m.totalSpend, color: m.color }))}
+              data={spendByModel.map((m) => ({ label: m.name, value: m.spend, color: m.color }))}
               centerLabel={
                 <>
                   <div className="text-[10px] text-text-muted">Total</div>
                   <div className="text-lg font-semibold text-text-primary">
-                    {formatCurrencyCompact(spendByModel.reduce((s, m) => s + m.totalSpend, 0))}
+                    {formatCurrencyCompact(spendByModel.reduce((s, m) => s + m.spend, 0))}
                   </div>
                 </>
               }
@@ -378,9 +390,9 @@ export default function DashboardPage() {
                 <div key={m.id} className="flex items-center gap-3">
                   <span className="h-2 w-2 rounded-full" style={{ background: m.color }} />
                   <div className="min-w-0 flex-1 truncate text-sm text-text-primary">{m.name}</div>
-                  <div className="text-[11px] text-text-muted">{m.battlesCount} battles</div>
+                  <div className="text-[11px] text-text-muted">{m.battles} battles</div>
                   <div className="w-20 text-right text-sm font-medium text-text-primary">
-                    {formatCurrency(m.totalSpend)}
+                    {formatCurrency(m.spend)}
                   </div>
                 </div>
               ))}
@@ -408,7 +420,7 @@ export default function DashboardPage() {
                 <ProviderLogo provider={m.provider} size={24} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium text-text-primary">{m.name}</div>
-                  <div className="text-[11px] text-text-muted">{m.provider} • {formatNumber(m.battlesCount)} battles</div>
+                  <div className="text-[11px] text-text-muted">{m.provider} • {formatNumber(st(m.id).battlesCount)} battles</div>
                 </div>
                 <Sparkline
                   data={seededSeries(`top5-${m.id}`, 8)}
@@ -417,7 +429,7 @@ export default function DashboardPage() {
                   color="#7c6cff"
                 />
                 <div className="w-14 text-right">
-                  <div className="text-sm font-semibold text-text-primary">{m.avgScore.toFixed(2)}</div>
+                  <div className="text-sm font-semibold text-text-primary">{st(m.id).avgScore.toFixed(2)}</div>
                 </div>
               </Link>
             ))}

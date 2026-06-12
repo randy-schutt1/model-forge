@@ -34,16 +34,9 @@ export interface Model {
   favorite: boolean;
   decisionStatus: DecisionStatus;
   notes?: string;
-  // derived/aggregated:
-  battlesCount: number;
-  wins: number;
-  ties: number;
-  losses: number;
-  avgScore: number; // 0..10
-  avgLatencyMs: number;
-  totalSpend: number;
-  lastTestedAt?: string;
-  bestCategory?: string;
+  // Performance aggregates are NOT stored here — derive them from the battle
+  // log via src/lib/stats.ts (computeModelStatsMap). Storing them caused
+  // double-counting on every re-save.
 }
 
 export type PromptCategory =
@@ -70,8 +63,8 @@ export interface Prompt {
   useCase?: string;
   archived: boolean;
   createdAt: string;
-  lastUsedAt?: string;
-  battlesCount: number;
+  // battlesCount / lastUsedAt are derived from saved battles (stats.ts:
+  // computePromptStatsMap), not stored.
 }
 
 export type ResponseStatus = "ok" | "failed" | "timeout";

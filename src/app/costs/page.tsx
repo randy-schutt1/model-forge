@@ -9,7 +9,8 @@ import {
   Sparkles,
   Layers
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useModelStatsMap } from "@/lib/store";
+import { EMPTY_MODEL_STATS } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { ProgressRing } from "@/components/ui/ring";
@@ -21,6 +22,8 @@ import { cn, formatCurrency, formatCurrencyCompact } from "@/lib/utils";
 
 export default function CostsPage() {
   const { battles, models, settings } = useStore();
+  const statsMap = useModelStatsMap();
+  const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
 
   const totalSpend = battles.reduce((s, b) => s + b.totalCost, 0);
   const totalBattles = battles.length;
@@ -55,8 +58,9 @@ export default function CostsPage() {
   const byProvider = useMemo(() => {
     const map = new Map<string, number>();
     for (const m of models) {
-      if (m.totalSpend > 0) {
-        map.set(m.provider, (map.get(m.provider) ?? 0) + m.totalSpend);
+      const spend = st(m.id).totalSpend;
+      if (spend > 0) {
+        map.set(m.provider, (map.get(m.provider) ?? 0) + spend);
       }
     }
     const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa"];
@@ -65,7 +69,8 @@ export default function CostsPage() {
       value,
       color: palette[i % palette.length]
     }));
-  }, [models]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, statsMap]);
 
   const byCategory = useMemo(() => {
     const map = new Map<string, number>();
@@ -83,10 +88,12 @@ export default function CostsPage() {
   const topModels = useMemo(
     () =>
       [...models]
-        .filter((m) => m.totalSpend > 0)
-        .sort((a, b) => b.totalSpend - a.totalSpend)
+        .map((m) => ({ ...m, spend: st(m.id).totalSpend, battles: st(m.id).battlesCount }))
+        .filter((m) => m.spend > 0)
+        .sort((a, b) => b.spend - a.spend)
         .slice(0, 6),
-    [models]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [models, statsMap]
   );
 
   const expensiveBattles = useMemo(
@@ -206,12 +213,13 @@ export default function CostsPage() {
                 xLabel="Avg cost per battle ($)"
                 yLabel="Avg score"
                 points={[...models]
-                  .filter((m) => m.totalSpend > 0 && m.battlesCount > 0)
-                  .map((m, i) => ({
-                    x: m.totalSpend / Math.max(1, m.battlesCount),
-                    y: m.avgScore,
+                  .map((m) => ({ m, s: st(m.id) }))
+                  .filter(({ s }) => s.totalSpend > 0 && s.battlesCount > 0)
+                  .map(({ m, s }, i) => ({
+                    x: s.avgCostPerBattle,
+                    y: s.avgScore,
                     label: m.name.split(" ")[0],
-                    size: Math.max(4, Math.min(12, m.battlesCount / 4)),
+                    size: Math.max(4, Math.min(12, s.battlesCount / 4)),
                     color: ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa"][i % 7]
                   }))}
                 className="w-full"
@@ -246,11 +254,11 @@ export default function CostsPage() {
                     {m.name}
                   </Link>
                   <span className="text-xs text-text-secondary">{m.provider}</span>
-                  <span className="text-xs text-text-secondary">{m.battlesCount}</span>
+                  <span className="text-xs text-text-secondary">{m.battles}</span>
                   <span className="text-xs text-text-secondary">
-                    {formatCurrency(m.totalSpend / Math.max(1, m.battlesCount))}
+                    {formatCurrency(m.spend / Math.max(1, m.battles))}
                   </span>
-                  <span className="text-xs font-semibold text-text-primary">{formatCurrency(m.totalSpend)}</span>
+                  <span className="text-xs font-semibold text-text-primary">{formatCurrency(m.spend)}</span>
                 </div>
               ))}
               {topModels.length === 0 && (
@@ -320,7 +328,7 @@ export default function CostsPage() {
                 <div key={m.id} className="flex items-center gap-2 text-xs">
                   <ProviderLogo provider={m.provider} size={22} />
                   <span className="flex-1 truncate text-text-primary">{m.name}</span>
-                  <span className="text-text-muted">{formatCurrency(m.totalSpend)}</span>
+                  <span className="text-text-muted">{formatCurrency(m.spend)}</span>
                 </div>
               ))}
             </div>

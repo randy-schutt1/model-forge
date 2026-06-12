@@ -14,7 +14,8 @@ import {
   Layers,
   X
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, usePromptStatsMap } from "@/lib/store";
+import { EMPTY_PROMPT_STATS } from "@/lib/stats";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
@@ -31,6 +32,8 @@ const DIFFICULTY_COLORS: Record<PromptDifficulty, string> = {
 
 export default function PromptsPage() {
   const { prompts, addPrompt, updatePrompt, deletePrompt, duplicatePrompt, settings } = useStore();
+  const promptStats = usePromptStatsMap();
+  const ps = (id: string) => promptStats.get(id) ?? EMPTY_PROMPT_STATS;
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Prompt | null>(null);
   const [query, setQuery] = useState("");
@@ -67,9 +70,14 @@ export default function PromptsPage() {
   const recent = useMemo(() => {
     return [...prompts]
       .filter((p) => !p.archived)
-      .sort((a, b) => new Date(b.lastUsedAt ?? b.createdAt).getTime() - new Date(a.lastUsedAt ?? a.createdAt).getTime())
+      .sort(
+        (a, b) =>
+          new Date(ps(b.id).lastUsedAt ?? b.createdAt).getTime() -
+          new Date(ps(a.id).lastUsedAt ?? a.createdAt).getTime()
+      )
       .slice(0, 5);
-  }, [prompts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompts, promptStats]);
 
   function openNew() {
     setEditing(null);
@@ -105,7 +113,7 @@ export default function PromptsPage() {
             <SmallStat label="Total prompts" value={prompts.length} />
             <SmallStat label="Categories" value={categoryDist.length} />
             <SmallStat label="Difficulty mix" value={new Set(prompts.map((p) => p.difficulty)).size} />
-            <SmallStat label="Avg battles" value={(prompts.reduce((s, p) => s + p.battlesCount, 0) / Math.max(1, prompts.length)).toFixed(1)} accent />
+            <SmallStat label="Avg battles" value={(prompts.reduce((s, p) => s + ps(p.id).battlesCount, 0) / Math.max(1, prompts.length)).toFixed(1)} accent />
             <SmallStat label="Archived" value={prompts.filter((p) => p.archived).length} />
           </div>
 
@@ -185,9 +193,9 @@ export default function PromptsPage() {
                   <div>
                     <span className="chip text-[10px] capitalize">{p.expectedOutput}</span>
                   </div>
-                  <div className="text-xs text-text-secondary">{p.battlesCount}</div>
+                  <div className="text-xs text-text-secondary">{ps(p.id).battlesCount}</div>
                   <div className="text-xs text-text-muted">
-                    {p.lastUsedAt ? formatRelative(p.lastUsedAt) : "—"}
+                    {ps(p.id).lastUsedAt ? formatRelative(ps(p.id).lastUsedAt!) : "—"}
                   </div>
                   <div className="flex items-center justify-end gap-1">
                     <Link href={`/arena?prompt=${p.id}`} className="btn-ghost p-1.5" title="Run battle">
@@ -283,7 +291,7 @@ export default function PromptsPage() {
                 >
                   <div className="truncate text-text-primary">{p.title}</div>
                   <div className="text-[10px] text-text-muted">
-                    {p.lastUsedAt ? formatRelative(p.lastUsedAt) : "—"}
+                    {ps(p.id).lastUsedAt ? formatRelative(ps(p.id).lastUsedAt!) : "—"}
                   </div>
                 </Link>
               ))}

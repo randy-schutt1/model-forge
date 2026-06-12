@@ -16,14 +16,23 @@ import {
 } from "./seed-data";
 import type { Battle, Model, Prompt, Settings } from "./types";
 import { uid } from "./utils";
-
-const LS_KEY = "model-forge-state-v1";
+import { STORAGE_KEY, loadPersistedState } from "./migrate";
+import {
+  EMPTY_MODEL_STATS,
+  EMPTY_PROMPT_STATS,
+  computeModelStatsMap,
+  computePromptStatsMap,
+  type ModelStats,
+  type PromptStats
+} from "./stats";
 
 interface State {
   models: Model[];
   prompts: Prompt[];
   battles: Battle[];
   settings: Settings;
+  demoMode: boolean;
+  lastSyncedAt?: string;
 }
 
 interface StoreCtx extends State {
@@ -32,13 +41,14 @@ interface StoreCtx extends State {
   updateModel: (id: string, patch: Partial<Model>) => void;
   toggleFavorite: (id: string) => void;
   // Prompts
-  addPrompt: (p: Omit<Prompt, "id" | "createdAt" | "battlesCount">) => Prompt;
+  addPrompt: (p: Omit<Prompt, "id" | "createdAt">) => Prompt;
   updatePrompt: (id: string, patch: Partial<Prompt>) => void;
   deletePrompt: (id: string) => void;
   duplicatePrompt: (id: string) => Prompt | null;
   // Battles
   saveBattle: (b: Battle) => void;
   updateBattle: (id: string, patch: Partial<Battle>) => void;
+  deleteBattle: (id: string) => void;
   // Settings
   updateSettings: (patch: Partial<Settings>) => void;
   resetAll: () => void;
@@ -50,7 +60,8 @@ const initialState: State = {
   models: seedModels,
   prompts: seedPrompts,
   battles: seedBattles,
-  settings: defaultSettings
+  settings: defaultSettings,
+  demoMode: false
 };
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -58,22 +69,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<State>;
-        setState((s) => ({
-          ...s,
-          ...parsed,
-          // Always re-seed if cleared
-          models: parsed.models?.length ? parsed.models : s.models,
-          prompts: parsed.prompts?.length ? parsed.prompts : s.prompts,
-          battles: parsed.battles?.length ? parsed.battles : s.battles,
-          settings: { ...defaultSettings, ...(parsed.settings ?? {}) }
-        }));
-      }
-    } catch {
-      // noop
+    const parsed = loadPersistedState();
+    if (parsed) {
+      setState((s) => ({
+        ...s,
+        ...parsed,
+        models: parsed.models?.length ? parsed.models : s.models,
+        prompts: parsed.prompts?.length ? parsed.prompts : s.prompts,
+        battles: parsed.battles ?? s.battles,
+        settings: { ...defaultSettings, ...(parsed.settings ?? {}) },
+        demoMode: parsed.demoMode ?? s.demoMode,
+        lastSyncedAt: parsed.lastSyncedAt ?? s.lastSyncedAt
+      }));
     }
     setHydrated(true);
   }, []);
@@ -81,9 +88,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(state));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // noop
+      // noop — quota handling added in hardening phase
     }
   }, [state, hydrated]);
 
@@ -103,19 +110,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const addPrompt = useCallback(
-    (p: Omit<Prompt, "id" | "createdAt" | "battlesCount">) => {
-      const created: Prompt = {
-        ...p,
-        id: uid("p"),
-        createdAt: new Date().toISOString(),
-        battlesCount: 0
-      };
-      setState((s) => ({ ...s, prompts: [created, ...s.prompts] }));
-      return created;
-    },
-    []
-  );
+  const addPrompt = useCallback((p: Omit<Prompt, "id" | "createdAt">) => {
+    const created: Prompt = {
+      ...p,
+      id: uid("p"),
+      createdAt: new Date().toISOString()
+    };
+    setState((s) => ({ ...s, prompts: [created, ...s.prompts] }));
+    return created;
+  }, []);
 
   const updatePrompt = useCallback((id: string, patch: Partial<Prompt>) => {
     setState((s) => ({
@@ -140,73 +143,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...src,
         id: uid("p"),
         title: `${src.title} (copy)`,
-        createdAt: new Date().toISOString(),
-        battlesCount: 0,
-        lastUsedAt: undefined
+        createdAt: new Date().toISOString()
       };
       return { ...s, prompts: [cloned, ...s.prompts] };
     });
     return cloned;
   }, []);
 
+  // Pure upsert. No aggregate maintenance — stats are derived (see stats.ts),
+  // so saving the same battle N times can never double-count.
   const saveBattle = useCallback((b: Battle) => {
     setState((s) => {
-      // Update aggregated model performance
-      const winnerModelId =
-        b.winnerResponseId
-          ? b.responses.find((r) => r.id === b.winnerResponseId)?.modelId
-          : undefined;
-      const tieIds = new Set(b.tiedResponseIds ?? []);
-      const tiedModelIds = new Set(
-        b.responses.filter((r) => tieIds.has(r.id)).map((r) => r.modelId)
-      );
-
-      const models = s.models.map((m) => {
-        if (!b.modelIds.includes(m.id)) return m;
-        const resp = b.responses.find((r) => r.modelId === m.id);
-        if (!resp) return m;
-        const isWinner = winnerModelId === m.id;
-        const isTie = tiedModelIds.has(m.id);
-        const isLoss = !isWinner && !isTie && b.judgment !== "all_good" && b.judgment !== "all_bad";
-        const battlesCount = m.battlesCount + 1;
-        const wins = m.wins + (isWinner || b.judgment === "all_good" ? 1 : 0);
-        const ties = m.ties + (isTie ? 1 : 0);
-        const losses = m.losses + (isLoss ? 1 : 0);
-        const newScore =
-          (m.avgScore * m.battlesCount + (resp.scores?.overall ?? 0)) /
-          battlesCount;
-        const newLatency =
-          (m.avgLatencyMs * m.battlesCount + resp.latencyMs) / battlesCount;
-        return {
-          ...m,
-          battlesCount,
-          wins,
-          ties,
-          losses,
-          avgScore: newScore,
-          avgLatencyMs: newLatency,
-          totalSpend: m.totalSpend + resp.cost,
-          lastTestedAt: b.createdAt
-        };
-      });
-
-      // Prompt updates
-      const prompts = s.prompts.map((p) =>
-        p.id === b.promptId
-          ? {
-              ...p,
-              battlesCount: p.battlesCount + 1,
-              lastUsedAt: b.createdAt
-            }
-          : p
-      );
-
-      const existing = s.battles.find((x) => x.id === b.id);
-      const battles = existing
+      const exists = s.battles.some((x) => x.id === b.id);
+      const battles = exists
         ? s.battles.map((x) => (x.id === b.id ? b : x))
         : [b, ...s.battles];
-
-      return { ...s, models, prompts, battles };
+      return { ...s, battles };
     });
   }, []);
 
@@ -217,14 +169,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const deleteBattle = useCallback((id: string) => {
+    setState((s) => ({
+      ...s,
+      battles: s.battles.filter((b) => b.id !== id)
+    }));
+  }, []);
+
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setState((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
   }, []);
 
   const resetAll = useCallback(() => {
-    setState(initialState);
+    setState({ ...initialState });
     try {
-      localStorage.removeItem(LS_KEY);
+      localStorage.removeItem(STORAGE_KEY);
     } catch {
       // noop
     }
@@ -242,6 +201,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       duplicatePrompt,
       saveBattle,
       updateBattle,
+      deleteBattle,
       updateSettings,
       resetAll
     }),
@@ -256,6 +216,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       duplicatePrompt,
       saveBattle,
       updateBattle,
+      deleteBattle,
       updateSettings,
       resetAll
     ]
@@ -268,4 +229,26 @@ export function useStore(): StoreCtx {
   const ctx = useContext(Ctx);
   if (!ctx) throw new Error("useStore must be used inside StoreProvider");
   return ctx;
+}
+
+// --- Derived-stats hooks (single source of truth for aggregates) ---
+
+export function useModelStatsMap(): Map<string, ModelStats> {
+  const { battles } = useStore();
+  return useMemo(() => computeModelStatsMap(battles), [battles]);
+}
+
+export function useModelStats(modelId: string): ModelStats {
+  const map = useModelStatsMap();
+  return map.get(modelId) ?? EMPTY_MODEL_STATS;
+}
+
+export function usePromptStatsMap(): Map<string, PromptStats> {
+  const { battles } = useStore();
+  return useMemo(() => computePromptStatsMap(battles), [battles]);
+}
+
+export function usePromptStats(promptId: string): PromptStats {
+  const map = usePromptStatsMap();
+  return map.get(promptId) ?? EMPTY_PROMPT_STATS;
 }
