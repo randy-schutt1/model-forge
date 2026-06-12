@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { Prompt, PromptCategory, PromptDifficulty } from "@/lib/types";
 
-type DraftPrompt = Omit<Prompt, "id" | "createdAt" | "battlesCount">;
+type DraftPrompt = Omit<Prompt, "id" | "createdAt">;
 
 const CATEGORIES: PromptCategory[] = [
   "coding", "writing", "reasoning", "design", "strategy", "translation", "data", "general"
@@ -34,9 +34,18 @@ export function PromptEditor({ open, onClose, onSave, initial }: Props) {
   const [tagInput, setTagInput] = useState("");
 
   useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  useEffect(() => {
     if (open) {
       if (initial) {
-        const { id: _id, createdAt: _c, battlesCount: _b, lastUsedAt: _l, ...rest } = initial;
+        const { id: _id, createdAt: _c, ...rest } = initial;
         setDraft({ ...rest });
       } else {
         setDraft({
@@ -75,13 +84,22 @@ export function PromptEditor({ open, onClose, onSave, initial }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg-base/80 backdrop-blur-sm p-4">
-      <div className="panel w-full max-w-2xl p-0">
-        <div className="flex items-center justify-between border-b border-border-subtle px-5 py-3">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg-base/80 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={initial ? "Edit prompt" : "New prompt"}
+        className="panel max-h-[85vh] w-full max-w-2xl overflow-y-auto p-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border-subtle bg-bg-card/90 px-5 py-3 backdrop-blur">
           <h3 className="text-sm font-semibold text-text-primary">
             {initial ? "Edit prompt" : "New prompt"}
           </h3>
-          <button onClick={onClose} className="btn-ghost p-1">
+          <button onClick={onClose} className="btn-ghost p-1" aria-label="Close">
             <X size={14} />
           </button>
         </div>
@@ -89,6 +107,7 @@ export function PromptEditor({ open, onClose, onSave, initial }: Props) {
           <div>
             <label className="mb-1 block text-[11px] uppercase tracking-wider text-text-muted">Title</label>
             <input
+              autoFocus
               className="input"
               value={draft.title}
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}

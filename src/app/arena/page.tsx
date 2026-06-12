@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   Swords,
   Plus,
@@ -22,23 +22,62 @@ import {
   Star
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
 import { ProviderLogo } from "@/components/ui/provider-logo";
-import { cn, formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency, welcomeGreeting } from "@/lib/utils";
 import { runBattle } from "@/lib/battle-runner";
-import type { Battle, Model, Prompt, PromptCategory } from "@/lib/types";
+import type { Prompt, PromptCategory, SavedSetup } from "@/lib/types";
 
 type Step = "prompt" | "models" | "settings";
 
+function ArenaSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="h-16 animate-pulse rounded-2xl bg-bg-elevated/60" />
+      <div className="h-12 animate-pulse rounded-2xl bg-bg-elevated/40" />
+      <div className="grid grid-cols-12 gap-6">
+        <div className="col-span-12 space-y-4 lg:col-span-9">
+          <div className="h-64 animate-pulse rounded-2xl bg-bg-elevated/40" />
+          <div className="h-64 animate-pulse rounded-2xl bg-bg-elevated/40" />
+        </div>
+        <div className="col-span-12 space-y-4 lg:col-span-3">
+          <div className="h-40 animate-pulse rounded-2xl bg-bg-elevated/40" />
+          <div className="h-40 animate-pulse rounded-2xl bg-bg-elevated/40" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ArenaPage() {
+  return (
+    <Suspense fallback={<ArenaSkeleton />}>
+      <ArenaContent />
+    </Suspense>
+  );
+}
+
+function ArenaContent() {
   const router = useRouter();
   const sp = useSearchParams();
-  const { prompts, models, settings, saveBattle, addPrompt } = useStore();
+  const { prompts, models, settings, battles, savedSetups, rubrics, saveBattle, addPrompt, addSavedSetup, deleteSavedSetup } =
+    useStore();
+  const toast = useToast();
 
   const preselectedModels = (sp.get("models") ?? "").split(",").filter(Boolean);
   const preselectedPrompt = sp.get("prompt") ?? "";
+  const [setupsOpen, setSetupsOpen] = useState(false);
+
+  const monthSpend = useMemo(() => {
+    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    return battles
+      .filter((b) => new Date(b.createdAt).getTime() >= start)
+      .reduce((s, b) => s + b.totalCost, 0);
+  }, [battles]);
+  const budgetBlocked = settings.hardStop && monthSpend >= settings.monthlyBudget;
 
   const [step, setStep] = useState<Step>("prompt");
   const [promptMode, setPromptMode] = useState<"library" | "adhoc">("library");
@@ -52,10 +91,24 @@ export default function ArenaPage() {
   );
   const [modelQuery, setModelQuery] = useState("");
 
-  const [blindMode, setBlindMode] = useState(true);
+  const [blindMode, setBlindMode] = useState(settings.defaultBlindMode);
   const [useCase, setUseCase] = useState("");
-  const [rubric, setRubric] = useState<typeof settings.defaultRubric>(settings.defaultRubric);
+  const [rubric, setRubric] = useState<string>(settings.defaultRubric);
   const [running, setRunning] = useState(false);
+  const [hasServerKey, setHasServerKey] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/openrouter")
+      .then((r) => r.json())
+      .then((j) => {
+        if (!cancelled) setHasServerKey(Boolean(j?.serverKey));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (preselectedPrompt) setStep("models");
@@ -109,7 +162,16 @@ export default function ArenaPage() {
   }
 
   async function startBattle() {
-    if (!canRun) return;
+    if (!canRun || budgetBlocked) return;
+    // Confirm when the estimate exceeds the expensive-test threshold.
+    if (estimate.cost > settings.expensiveTestThreshold) {
+      const ok = window.confirm(
+        `This battle is estimated at ${formatCurrency(estimate.cost)}, above your expensive-test threshold of ${formatCurrency(
+          settings.expensiveTestThreshold
+        )}. Run anyway?`
+      );
+      if (!ok) return;
+    }
     setRunning(true);
 
     let promptToUse: Pick<Prompt, "id" | "title" | "body" | "category">;
@@ -139,12 +201,25 @@ export default function ArenaPage() {
         models: selectedModelList,
         useCase,
         blindMode,
-        apiKey: settings.openRouterKey
+        rubricId: rubric,
+        apiKey: settings.openRouterKey,
+        serverMode: hasServerKey
       });
+      const okCount = battle.responses.filter((r) => r.status === "ok").length;
+      const failed = battle.responses.length - okCount;
+      if (okCount === 0) {
+        // Don't send a fully-failed battle to scoring; let the user retry.
+        toast.push("All models failed to respond. Check your API key or try again.", "error");
+        setRunning(false);
+        return;
+      }
+      if (failed > 0) {
+        toast.push(`${failed} model${failed === 1 ? "" : "s"} failed — scoring the rest.`, "info");
+      }
       saveBattle(battle);
       router.push(`/results/${battle.id}?evaluate=1`);
     } catch (err) {
-      console.error(err);
+      toast.push(err instanceof Error ? err.message : "Battle failed to run.", "error");
       setRunning(false);
     }
   }
@@ -160,15 +235,49 @@ export default function ArenaPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        greeting="Welcome back, Alex"
+        greeting={welcomeGreeting(settings.profile.displayName)}
         title="Battle Arena"
         description="Pick a prompt, select 2+ models, and run a blind evaluation."
         actions={
           <>
-            <button className="btn-secondary">
-              <Save size={14} /> Load Saved Setup
-            </button>
-            <button onClick={startBattle} disabled={!canRun || running} className="btn-primary">
+            <div className="relative">
+              <button onClick={() => setSetupsOpen((v) => !v)} className="btn-secondary">
+                <Save size={14} /> Load Saved Setup
+              </button>
+              {setupsOpen && (
+                <SavedSetupsPopover
+                  setups={savedSetups}
+                  onClose={() => setSetupsOpen(false)}
+                  onLoad={(s) => {
+                    setPromptMode("library");
+                    setSelectedPromptId(s.promptId ?? "");
+                    setSelectedModels(new Set(s.modelIds));
+                    setBlindMode(s.blindMode);
+                    setRubric(s.rubric);
+                    setUseCase(s.useCase ?? "");
+                    setSetupsOpen(false);
+                  }}
+                  onSaveCurrent={() => {
+                    const name = window.prompt("Name this setup:");
+                    if (!name?.trim()) return;
+                    addSavedSetup({
+                      name: name.trim(),
+                      promptId: promptMode === "library" ? selectedPromptId : undefined,
+                      modelIds: Array.from(selectedModels),
+                      blindMode,
+                      rubric,
+                      useCase
+                    });
+                  }}
+                  onDelete={deleteSavedSetup}
+                />
+              )}
+            </div>
+            <button
+              onClick={startBattle}
+              disabled={!canRun || running || budgetBlocked}
+              className="btn-primary"
+            >
               {running ? <Loader2 size={14} className="animate-spin" /> : <Swords size={14} />}
               Run Battle
             </button>
@@ -424,11 +533,10 @@ export default function ArenaPage() {
                   <label className="mb-1 block text-[10px] uppercase tracking-wider text-text-muted">
                     Scoring rubric
                   </label>
-                  <select className="input" value={rubric} onChange={(e) => setRubric(e.target.value as typeof rubric)}>
-                    <option value="standard">Standard (5 dims)</option>
-                    <option value="code">Code-focused</option>
-                    <option value="writing">Writing-focused</option>
-                    <option value="minimal">Minimal</option>
+                  <select className="input" value={rubric} onChange={(e) => setRubric(e.target.value)}>
+                    {rubrics.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -447,7 +555,8 @@ export default function ArenaPage() {
           </div>
 
           {/* ROW 3 — Cost Estimate + Ready to Battle */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
+          <div className={cn("grid grid-cols-1 gap-4", settings.showCostEstimates && "lg:grid-cols-[1.4fr_1fr]")}>
+            {settings.showCostEstimates && (
             <div className="panel p-5">
               <div className="mb-3 flex items-center gap-2">
                 <IconBadge tone="amber"><Calculator size={14} /></IconBadge>
@@ -473,6 +582,7 @@ export default function ArenaPage() {
                 <span>Threshold {formatCurrency(settings.expensiveTestThreshold)}</span>
               </div>
             </div>
+            )}
 
             <div className="panel relative overflow-hidden p-5">
               <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-brand-violet/30 blur-3xl" />
@@ -480,17 +590,27 @@ export default function ArenaPage() {
               <div className="relative flex h-full flex-col">
                 <div className="text-sm font-medium text-text-primary">Ready to Battle</div>
                 <div className="mt-1 text-[11px] text-text-muted">
-                  {canRun ? "All checks passed." : "Pick a prompt and 2+ models."}
+                  {budgetBlocked
+                    ? "Monthly budget reached — hard stop is on."
+                    : canRun
+                    ? "All checks passed."
+                    : "Pick a prompt and 2+ models."}
                 </div>
                 <button
                   onClick={startBattle}
-                  disabled={!canRun || running}
+                  disabled={!canRun || running || budgetBlocked}
                   className="btn-primary mt-auto w-full justify-center text-base px-6 py-4 mt-4"
                 >
                   {running ? <Loader2 size={16} className="animate-spin" /> : <Swords size={16} />}
                   Run Battle
                 </button>
-                {overBudget && (
+                {budgetBlocked && (
+                  <div className="mt-2 flex items-start gap-1.5 text-[10px] text-status-danger">
+                    <AlertTriangle size={11} className="mt-0.5 shrink-0" />
+                    Spending hit {formatCurrency(settings.monthlyBudget)}. Disable hard stop or raise the budget in Settings.
+                  </div>
+                )}
+                {!budgetBlocked && overBudget && (
                   <div className="mt-2 flex items-start gap-1.5 text-[10px] text-status-warning">
                     <AlertTriangle size={11} className="mt-0.5 shrink-0" />
                     Above expensive-test threshold.
@@ -532,10 +652,13 @@ export default function ArenaPage() {
                 value={String(selectedModels.size)}
                 accent={modelsReady}
               />
-              <RowMini label="Estimated cost" value={formatCurrency(estimate.cost)} />
+              {settings.showCostEstimates && (
+                <RowMini label="Estimated cost" value={formatCurrency(estimate.cost)} />
+              )}
             </ul>
           </div>
 
+          {settings.showCostEstimates && (
           <div className="panel p-5">
             <div className="mb-3 flex items-center gap-2">
               <IconBadge tone="cyan"><Calculator size={14} /></IconBadge>
@@ -574,6 +697,7 @@ export default function ArenaPage() {
               </div>
             </div>
           </div>
+          )}
 
           <div className="panel p-5">
             <div className="mb-3 flex items-center gap-2">
@@ -625,6 +749,62 @@ function RowMini({ label, value, accent = false }: { label: string; value: strin
         {value}
       </span>
     </li>
+  );
+}
+
+function SavedSetupsPopover({
+  setups,
+  onClose,
+  onLoad,
+  onSaveCurrent,
+  onDelete
+}: {
+  setups: SavedSetup[];
+  onClose: () => void;
+  onLoad: (s: SavedSetup) => void;
+  onSaveCurrent: () => void;
+  onDelete: (id: string) => void;
+}) {
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <div className="panel absolute right-0 z-50 mt-2 w-72 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-medium text-text-primary">Saved setups</span>
+          <button onClick={onSaveCurrent} className="btn-ghost text-[11px]">
+            <Save size={11} /> Save current
+          </button>
+        </div>
+        {setups.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-bg-base/40 p-4 text-center text-[11px] text-text-muted">
+            No saved setups yet. Configure a battle, then “Save current”.
+          </div>
+        ) : (
+          <ul className="max-h-64 space-y-1 overflow-y-auto">
+            {setups.map((s) => (
+              <li
+                key={s.id}
+                className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-bg-hover/50"
+              >
+                <button onClick={() => onLoad(s)} className="min-w-0 flex-1 text-left">
+                  <div className="truncate text-xs text-text-primary">{s.name}</div>
+                  <div className="text-[10px] text-text-muted">
+                    {s.modelIds.length} models{s.promptId ? "" : " · ad-hoc"}
+                  </div>
+                </button>
+                <button
+                  onClick={() => onDelete(s.id)}
+                  className="text-text-muted hover:text-status-danger"
+                  aria-label={`Delete setup ${s.name}`}
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   );
 }
 

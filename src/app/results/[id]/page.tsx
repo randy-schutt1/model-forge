@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Trophy,
@@ -13,16 +13,19 @@ import {
   Save,
   EyeOff,
   Eye,
-  Swords
+  Swords,
+  Trash2,
+  Copy
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useFormat } from "@/lib/store";
 import { PageHeader } from "@/components/shell/page-header";
 import { Empty } from "@/components/ui/empty";
 import { Stars } from "@/components/ui/stars";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
 import { ProviderLogo } from "@/components/ui/provider-logo";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
+import { resolveRubric, weightedOverall } from "@/lib/rubric";
 import type {
   Battle,
   BattleJudgment,
@@ -30,20 +33,39 @@ import type {
   ResponseScores
 } from "@/lib/types";
 
-const SCORE_DIMS: { key: keyof ResponseScores; label: string }[] = [
-  { key: "accuracy", label: "Accuracy" },
-  { key: "completeness", label: "Completeness" },
-  { key: "instructionFollowing", label: "Instruction" },
-  { key: "structure", label: "Structure" },
-  { key: "usefulness", label: "Usefulness" }
-];
-
 export default function ResultDetailPage() {
+  return (
+    <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl bg-bg-elevated/40" />}>
+      <ResultDetailContent />
+    </Suspense>
+  );
+}
+
+function ResultDetailContent() {
   const { id } = useParams<{ id: string }>();
   const sp = useSearchParams();
   const router = useRouter();
-  const { battles, models, saveBattle, updateModel } = useStore();
+  const { battles, models, settings, rubrics, saveBattle, updateModel, deleteBattle, notify } = useStore();
+  const fmt = useFormat();
   const battle = battles.find((b) => b.id === id);
+  const rubric = resolveRubric(rubrics, battle?.rubricId);
+  const scoreDims = rubric.dims;
+
+  // Carries both prompt + models so re-runs reproduce the matchup; guards the
+  // ad-hoc case where promptId is undefined (avoids "prompt=undefined").
+  const rerunHref = (() => {
+    const params = new URLSearchParams();
+    if (battle?.promptId) params.set("prompt", battle.promptId);
+    if (battle?.modelIds.length) params.set("models", battle.modelIds.join(","));
+    return `/arena?${params.toString()}`;
+  })();
+
+  function removeBattle() {
+    if (!battle) return;
+    if (settings.confirmBeforeDeleting && !window.confirm("Delete this battle? This cannot be undone.")) return;
+    deleteBattle(battle.id);
+    router.push("/results");
+  }
 
   // Local working copy for evaluation
   const [working, setWorking] = useState<Battle | null>(null);
@@ -93,11 +115,7 @@ export default function ResultDetailPage() {
             overall: 0
           };
           const next = { ...base, [key]: value };
-          const dims: (keyof ResponseScores)[] = [
-            "accuracy", "completeness", "instructionFollowing", "structure", "usefulness"
-          ];
-          const sum = dims.reduce((s, k) => s + (next[k] ?? 0), 0);
-          next.overall = sum / dims.length;
+          next.overall = weightedOverall(next, rubric);
           return { ...r, scores: next };
         })
       };
@@ -119,12 +137,21 @@ export default function ResultDetailPage() {
 
   function submit() {
     if (!working) return;
+    const wasUnsaved = working.status !== "saved";
     const next: Battle = {
       ...working,
       notes,
       status: "saved"
     };
     saveBattle(next);
+    if (wasUnsaved && settings.notifications.battleCompleted) {
+      notify({
+        kind: "battle",
+        title: "Battle scored",
+        body: next.promptTitle,
+        href: `/results/${next.id}`
+      });
+    }
     setRevealed(true);
     router.replace(`/results/${working.id}`);
   }
@@ -138,9 +165,10 @@ export default function ResultDetailPage() {
     (a, b) => (b.scores?.overall ?? 0) - (a.scores?.overall ?? 0)
   );
 
+  // No fallback to top-scored — a winner only exists once a judgment is made.
   const winnerResp = working.winnerResponseId
     ? working.responses.find((r) => r.id === working.winnerResponseId)
-    : responsesSorted[0];
+    : undefined;
   const winnerModel = winnerResp ? modelFor(winnerResp) : null;
 
   return (
@@ -152,10 +180,16 @@ export default function ResultDetailPage() {
       <PageHeader
         greeting="Result"
         title={working.promptTitle}
-        description={`Saved ${formatDate(working.createdAt)} • ${working.modelIds.length} models`}
+        description={`Saved ${fmt.date(working.createdAt)} • ${working.modelIds.length} models`}
         actions={
           <>
-            <Link href={`/arena?prompt=${working.promptId}`} className="btn-secondary">
+            <button onClick={removeBattle} className="btn-ghost text-status-danger">
+              <Trash2 size={14} /> Delete
+            </button>
+            <Link href={rerunHref} className="btn-secondary" title="Duplicate this matchup in the Arena">
+              <Copy size={14} /> Duplicate
+            </Link>
+            <Link href={rerunHref} className="btn-secondary">
               <RefreshCcw size={14} /> Re-run Battle
             </Link>
             {isEvaluating && !revealed && (
@@ -186,7 +220,11 @@ export default function ResultDetailPage() {
         <div className="panel col-span-6 md:col-span-3 p-5">
           <div className="text-[10px] uppercase tracking-wider text-text-muted">Score (winner)</div>
           <div className="mt-1 text-2xl font-semibold text-text-primary">
-            {(winnerResp?.scores?.overall ?? 0).toFixed(2)} <span className="text-base text-text-muted">/ 10</span>
+            {winnerResp ? (
+              <>{(winnerResp.scores?.overall ?? 0).toFixed(2)} <span className="text-base text-text-muted">/ 10</span></>
+            ) : (
+              <span className="text-text-muted">—</span>
+            )}
           </div>
           <Stars value={winnerResp?.scores?.overall ?? 0} />
         </div>
@@ -289,7 +327,10 @@ export default function ResultDetailPage() {
                 <span>•</span>
                 <span>{r.outputTokens} out</span>
                 <span>•</span>
-                <span>{formatCurrency(r.cost)}</span>
+                <span title={r.costSource === "api" ? "Reported by OpenRouter" : "Estimated from local pricing"}>
+                  {formatCurrency(r.cost)}
+                  {r.costSource !== "api" && <span className="text-text-muted"> est.</span>}
+                </span>
               </div>
 
               <div className="mb-2 text-sm font-semibold text-text-primary">
@@ -308,23 +349,27 @@ export default function ResultDetailPage() {
 
               {!revealed && (
                 <div className="mt-3 space-y-1.5">
-                  {SCORE_DIMS.map((d) => (
-                    <div key={d.key as string} className="flex items-center gap-2">
+                  {scoreDims.map((d) => {
+                    const k = d.key as keyof ResponseScores;
+                    return (
+                    <div key={d.key} className="flex items-center gap-2">
                       <label className="w-20 text-[10px] text-text-muted">{d.label}</label>
                       <input
                         type="range"
                         min={0}
                         max={10}
                         step={0.5}
-                        value={r.scores?.[d.key] ?? 0}
-                        onChange={(e) => setScore(r.id, d.key, parseFloat(e.target.value))}
+                        value={r.scores?.[k] ?? 0}
+                        onChange={(e) => setScore(r.id, k, parseFloat(e.target.value))}
                         className="h-1 flex-1 accent-brand-violet"
+                        aria-label={`${d.label} score`}
                       />
                       <span className="w-6 text-right text-[11px] text-text-secondary">
-                        {(r.scores?.[d.key] ?? 0).toFixed(1)}
+                        {(r.scores?.[k] ?? 0).toFixed(1)}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                   <textarea
                     className="input mt-1 min-h-[44px] text-[11px]"
                     placeholder="Notes for this response..."
@@ -345,20 +390,23 @@ export default function ResultDetailPage() {
 
               {revealed && r.scores && (
                 <div className="mt-3 space-y-1.5">
-                  {SCORE_DIMS.map((d) => (
-                    <div key={d.key as string} className="space-y-0.5">
+                  {scoreDims.map((d) => {
+                    const k = d.key as keyof ResponseScores;
+                    return (
+                    <div key={d.key} className="space-y-0.5">
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-text-muted">{d.label}</span>
-                        <span className="text-text-secondary">{(r.scores?.[d.key] ?? 0).toFixed(1)}</span>
+                        <span className="text-text-secondary">{(r.scores?.[k] ?? 0).toFixed(1)}</span>
                       </div>
                       <div className="h-1 w-full overflow-hidden rounded-full bg-bg-hover">
                         <div
                           className="h-full rounded-full bg-violet-cyan"
-                          style={{ width: `${Math.min(100, (r.scores?.[d.key] ?? 0) * 10)}%` }}
+                          style={{ width: `${Math.min(100, (r.scores?.[k] ?? 0) * 10)}%` }}
                         />
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -411,15 +459,22 @@ export default function ResultDetailPage() {
         <div className="panel col-span-12 md:col-span-4 p-5">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-medium text-text-primary">Battle configuration</span>
-            <button
-              onClick={() => setRevealed((v) => !v)}
-              className="btn-ghost text-xs"
-            >
-              {revealed ? <><Eye size={12} /> Revealed</> : <><EyeOff size={12} /> Blind</>}
-            </button>
+            {working.status === "saved" || !working.blindMode ? (
+              <button
+                onClick={() => setRevealed((v) => !v)}
+                className="btn-ghost text-xs"
+              >
+                {revealed ? <><Eye size={12} /> Revealed</> : <><EyeOff size={12} /> Blind</>}
+              </button>
+            ) : (
+              <span className="chip text-[10px]" title="Identities reveal after you submit your judgment">
+                <EyeOff size={12} /> Blind
+              </span>
+            )}
           </div>
           <ul className="space-y-2 text-xs">
             <RowMini label="Prompt category" value={working.promptCategory} />
+            <RowMini label="Rubric" value={rubric.name} />
             <RowMini label="Blind mode" value={working.blindMode ? "On" : "Off"} />
             <RowMini label="Total cost" value={formatCurrency(working.totalCost)} />
             <RowMini label="Total duration" value={`${(working.totalDurationMs / 1000).toFixed(1)}s`} />

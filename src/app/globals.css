@@ -108,6 +108,27 @@
   100% { background-position: 200% 0; }
 }
 
+/* Reduced motion: honored when animations are disabled in Settings, or when the
+   OS requests reduced motion. */
+html[data-reduce-motion] *,
+html[data-reduce-motion] *::before,
+html[data-reduce-motion] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
 .text-gradient {
   background: linear-gradient(135deg, #c4b5fd 0%, #67e8f9 100%);
   -webkit-background-clip: text;

@@ -1,5 +1,9 @@
 import type { Battle, Model, Prompt, Settings } from "./types";
 
+// Demo catalog. Performance aggregates (battles, wins, avgScore, spend, ...)
+// are NOT stored on models/prompts — they derive from `seedBattles` via
+// src/lib/stats.ts. This data is only loaded in explicit Demo Mode.
+
 export const seedModels: Model[] = [
   {
     id: "m_gpt41",
@@ -16,16 +20,7 @@ export const seedModels: Model[] = [
     tags: ["frontier", "reasoning"],
     favorite: true,
     decisionStatus: "approved",
-    notes: "Top performer for complex reasoning and coding.",
-    battlesCount: 42,
-    wins: 26,
-    ties: 7,
-    losses: 9,
-    avgScore: 8.7,
-    avgLatencyMs: 2400,
-    totalSpend: 312.4,
-    lastTestedAt: "2026-05-20T14:32:00Z",
-    bestCategory: "coding"
+    notes: "Top performer for complex reasoning and coding."
   },
   {
     id: "m_claude37",
@@ -42,16 +37,7 @@ export const seedModels: Model[] = [
     tags: ["frontier", "writing"],
     favorite: true,
     decisionStatus: "approved",
-    notes: "Best writing voice; strong structure.",
-    battlesCount: 38,
-    wins: 22,
-    ties: 8,
-    losses: 8,
-    avgScore: 8.5,
-    avgLatencyMs: 2100,
-    totalSpend: 248.95,
-    lastTestedAt: "2026-05-22T18:11:00Z",
-    bestCategory: "writing"
+    notes: "Best writing voice; strong structure."
   },
   {
     id: "m_gemini25",
@@ -67,16 +53,7 @@ export const seedModels: Model[] = [
     capabilities: ["text", "code", "vision", "reasoning", "long-context", "structured"],
     tags: ["multimodal", "long-context"],
     favorite: false,
-    decisionStatus: "approved",
-    battlesCount: 31,
-    wins: 17,
-    ties: 6,
-    losses: 8,
-    avgScore: 8.1,
-    avgLatencyMs: 1900,
-    totalSpend: 142.32,
-    lastTestedAt: "2026-05-19T09:24:00Z",
-    bestCategory: "design"
+    decisionStatus: "approved"
   },
   {
     id: "m_llama4",
@@ -93,16 +70,7 @@ export const seedModels: Model[] = [
     tags: ["open-source"],
     favorite: false,
     decisionStatus: "conditional",
-    notes: "Surprisingly competitive for cost.",
-    battlesCount: 26,
-    wins: 11,
-    ties: 6,
-    losses: 9,
-    avgScore: 7.4,
-    avgLatencyMs: 3100,
-    totalSpend: 38.12,
-    lastTestedAt: "2026-05-18T13:02:00Z",
-    bestCategory: "general"
+    notes: "Surprisingly competitive for cost."
   },
   {
     id: "m_qwen25",
@@ -119,16 +87,7 @@ export const seedModels: Model[] = [
     tags: ["open-source", "multilingual"],
     favorite: true,
     decisionStatus: "approved",
-    notes: "Best value for translation tasks.",
-    battlesCount: 22,
-    wins: 9,
-    ties: 5,
-    losses: 8,
-    avgScore: 7.6,
-    avgLatencyMs: 1700,
-    totalSpend: 18.4,
-    lastTestedAt: "2026-05-21T11:42:00Z",
-    bestCategory: "translation"
+    notes: "Best value for translation tasks."
   },
   {
     id: "m_ds3",
@@ -145,16 +104,7 @@ export const seedModels: Model[] = [
     tags: ["open-source", "reasoning"],
     favorite: true,
     decisionStatus: "approved",
-    notes: "Reasoning at a fraction of the cost.",
-    battlesCount: 24,
-    wins: 12,
-    ties: 5,
-    losses: 7,
-    avgScore: 8.0,
-    avgLatencyMs: 4200,
-    totalSpend: 22.8,
-    lastTestedAt: "2026-05-22T02:18:00Z",
-    bestCategory: "reasoning"
+    notes: "Reasoning at a fraction of the cost."
   },
   {
     id: "m_mistrall2",
@@ -170,16 +120,7 @@ export const seedModels: Model[] = [
     capabilities: ["text", "code", "reasoning", "structured", "tools"],
     tags: ["multilingual"],
     favorite: false,
-    decisionStatus: "conditional",
-    battlesCount: 18,
-    wins: 7,
-    ties: 5,
-    losses: 6,
-    avgScore: 7.2,
-    avgLatencyMs: 2300,
-    totalSpend: 41.6,
-    lastTestedAt: "2026-05-15T10:15:00Z",
-    bestCategory: "general"
+    decisionStatus: "conditional"
   },
   {
     id: "m_phi35",
@@ -196,16 +137,7 @@ export const seedModels: Model[] = [
     tags: ["open-source", "free", "small"],
     favorite: false,
     decisionStatus: "specialized",
-    notes: "Use for quick drafts only.",
-    battlesCount: 14,
-    wins: 3,
-    ties: 4,
-    losses: 7,
-    avgScore: 6.1,
-    avgLatencyMs: 800,
-    totalSpend: 0,
-    lastTestedAt: "2026-05-10T07:55:00Z",
-    bestCategory: "general"
+    notes: "Use for quick drafts only."
   },
   {
     id: "m_mistralLg",
@@ -222,16 +154,7 @@ export const seedModels: Model[] = [
     tags: [],
     favorite: false,
     decisionStatus: "rejected",
-    notes: "Outclassed by Mistral Large 2.",
-    battlesCount: 9,
-    wins: 1,
-    ties: 2,
-    losses: 6,
-    avgScore: 5.9,
-    avgLatencyMs: 2400,
-    totalSpend: 12.4,
-    lastTestedAt: "2026-04-20T09:00:00Z",
-    bestCategory: "general"
+    notes: "Outclassed by Mistral Large 2."
   },
   {
     id: "m_n70b",
@@ -247,16 +170,7 @@ export const seedModels: Model[] = [
     capabilities: ["text", "code", "reasoning"],
     tags: ["open-source"],
     favorite: false,
-    decisionStatus: "unreviewed",
-    battlesCount: 6,
-    wins: 2,
-    ties: 1,
-    losses: 3,
-    avgScore: 6.8,
-    avgLatencyMs: 2100,
-    totalSpend: 4.1,
-    lastTestedAt: "2026-05-09T19:24:00Z",
-    bestCategory: "general"
+    decisionStatus: "unreviewed"
   },
   {
     id: "m_cmd_r",
@@ -272,16 +186,7 @@ export const seedModels: Model[] = [
     capabilities: ["text", "code", "reasoning", "tools"],
     tags: ["rag"],
     favorite: false,
-    decisionStatus: "unreviewed",
-    battlesCount: 7,
-    wins: 2,
-    ties: 1,
-    losses: 4,
-    avgScore: 6.9,
-    avgLatencyMs: 2200,
-    totalSpend: 14.2,
-    lastTestedAt: "2026-05-12T22:10:00Z",
-    bestCategory: "general"
+    decisionStatus: "unreviewed"
   },
   {
     id: "m_grok",
@@ -297,16 +202,7 @@ export const seedModels: Model[] = [
     capabilities: ["text", "code", "reasoning"],
     tags: [],
     favorite: false,
-    decisionStatus: "unreviewed",
-    battlesCount: 5,
-    wins: 1,
-    ties: 1,
-    losses: 3,
-    avgScore: 6.5,
-    avgLatencyMs: 2300,
-    totalSpend: 9.85,
-    lastTestedAt: "2026-05-08T08:00:00Z",
-    bestCategory: "general"
+    decisionStatus: "unreviewed"
   }
 ];
 
@@ -322,9 +218,7 @@ export const seedPrompts: Prompt[] = [
     evaluationCriteria: "Compiles cleanly; accessible; uses semantic HTML; matches description.",
     useCase: "App builder",
     archived: false,
-    createdAt: "2026-05-12T10:00:00Z",
-    lastUsedAt: "2026-05-22T19:00:00Z",
-    battlesCount: 6
+    createdAt: "2026-05-12T10:00:00Z"
   },
   {
     id: "p_translate",
@@ -337,9 +231,7 @@ export const seedPrompts: Prompt[] = [
     evaluationCriteria: "Accuracy, tone, vocabulary correctness.",
     useCase: "Quran translation",
     archived: false,
-    createdAt: "2026-05-09T08:30:00Z",
-    lastUsedAt: "2026-05-21T12:00:00Z",
-    battlesCount: 4
+    createdAt: "2026-05-09T08:30:00Z"
   },
   {
     id: "p_strategy",
@@ -352,9 +244,7 @@ export const seedPrompts: Prompt[] = [
     evaluationCriteria: "Specificity; absence of fluff; actionable plan.",
     useCase: "BrightWave AI",
     archived: false,
-    createdAt: "2026-05-10T16:00:00Z",
-    lastUsedAt: "2026-05-20T10:00:00Z",
-    battlesCount: 3
+    createdAt: "2026-05-10T16:00:00Z"
   },
   {
     id: "p_code_review",
@@ -365,9 +255,7 @@ export const seedPrompts: Prompt[] = [
     difficulty: "medium",
     expectedOutput: "markdown",
     archived: false,
-    createdAt: "2026-05-07T11:45:00Z",
-    lastUsedAt: "2026-05-19T14:32:00Z",
-    battlesCount: 5
+    createdAt: "2026-05-07T11:45:00Z"
   },
   {
     id: "p_json",
@@ -379,9 +267,7 @@ export const seedPrompts: Prompt[] = [
     expectedOutput: "json",
     evaluationCriteria: "Valid JSON; correct schema; numeric accuracy.",
     archived: false,
-    createdAt: "2026-04-30T20:15:00Z",
-    lastUsedAt: "2026-05-15T22:05:00Z",
-    battlesCount: 4
+    createdAt: "2026-04-30T20:15:00Z"
   },
   {
     id: "p_design",
@@ -392,9 +278,7 @@ export const seedPrompts: Prompt[] = [
     difficulty: "medium",
     expectedOutput: "markdown",
     archived: false,
-    createdAt: "2026-05-01T13:30:00Z",
-    lastUsedAt: "2026-05-17T09:00:00Z",
-    battlesCount: 3
+    createdAt: "2026-05-01T13:30:00Z"
   },
   {
     id: "p_summary",
@@ -405,9 +289,7 @@ export const seedPrompts: Prompt[] = [
     difficulty: "easy",
     expectedOutput: "markdown",
     archived: false,
-    createdAt: "2026-04-28T07:00:00Z",
-    lastUsedAt: "2026-05-14T07:30:00Z",
-    battlesCount: 5
+    createdAt: "2026-04-28T07:00:00Z"
   },
   {
     id: "p_logic",
@@ -418,14 +300,14 @@ export const seedPrompts: Prompt[] = [
     difficulty: "hard",
     expectedOutput: "markdown",
     archived: false,
-    createdAt: "2026-05-04T12:00:00Z",
-    lastUsedAt: "2026-05-12T20:00:00Z",
-    battlesCount: 4
+    createdAt: "2026-05-04T12:00:00Z"
   }
 ];
 
-const today = new Date("2026-05-23T10:00:00Z").getTime();
-const daysAgo = (n: number) => new Date(today - n * 86400_000).toISOString();
+// Demo battles are dated relative to "now" so a freshly loaded demo dashboard
+// shows current-month spend (matching the design mockups) instead of $0.
+const dayMs = 86400_000;
+const daysAgo = (n: number) => new Date(Date.now() - n * dayMs).toISOString();
 
 export const seedBattles: Battle[] = [
   {
@@ -713,24 +595,27 @@ export const seedBattles: Battle[] = [
 ];
 
 export const defaultSettings: Settings = {
+  profile: { displayName: "" },
   openRouterKey: undefined,
   openRouterKeyMasked: undefined,
   monthlyBudget: 5000,
   warningThresholdPct: 80,
   hardStop: false,
   expensiveTestThreshold: 0.5,
-  defaultBattleMode: "single",
+  defaultBlindMode: true,
   defaultRubric: "standard",
   defaultPromptCategory: "coding",
   defaultResponseFormat: "side",
-  theme: "dark",
   defaultLandingPage: "dashboard",
-  language: "English",
   timezone: "America/New_York",
   dateFormat: "MMM D, YYYY",
   timeFormat: "12h",
-  autoSave: true,
   confirmBeforeDeleting: true,
   showCostEstimates: true,
-  enableAnimations: true
+  enableAnimations: true,
+  notifications: {
+    battleCompleted: true,
+    budgetThreshold: true,
+    newModels: true
+  }
 };

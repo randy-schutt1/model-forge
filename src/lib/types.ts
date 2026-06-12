@@ -34,16 +34,11 @@ export interface Model {
   favorite: boolean;
   decisionStatus: DecisionStatus;
   notes?: string;
-  // derived/aggregated:
-  battlesCount: number;
-  wins: number;
-  ties: number;
-  losses: number;
-  avgScore: number; // 0..10
-  avgLatencyMs: number;
-  totalSpend: number;
-  lastTestedAt?: string;
-  bestCategory?: string;
+  source?: "seed" | "openrouter" | "custom"; // provenance; "custom" models are user-deletable
+  addedAt?: string; // when this model entered the catalog (used for "new since last sync")
+  // Performance aggregates are NOT stored here — derive them from the battle
+  // log via src/lib/stats.ts (computeModelStatsMap). Storing them caused
+  // double-counting on every re-save.
 }
 
 export type PromptCategory =
@@ -70,8 +65,8 @@ export interface Prompt {
   useCase?: string;
   archived: boolean;
   createdAt: string;
-  lastUsedAt?: string;
-  battlesCount: number;
+  // battlesCount / lastUsedAt are derived from saved battles (stats.ts:
+  // computePromptStatsMap), not stored.
 }
 
 export type ResponseStatus = "ok" | "failed" | "timeout";
@@ -88,6 +83,7 @@ export interface BattleResponse {
   inputTokens: number;
   outputTokens: number;
   cost: number;
+  costSource?: "api" | "estimated"; // "api" = reported by OpenRouter usage accounting
   scores?: ResponseScores;
   notes?: string;
 }
@@ -126,27 +122,66 @@ export interface Battle {
   blindMode: boolean;
   status: "running" | "evaluating" | "completed" | "saved";
   useCase?: string;
+  rubricId?: string; // which rubric was used to score this battle
 }
 
 export interface Settings {
+  profile: { displayName: string };
   openRouterKey?: string; // stored hashed/masked in display
   openRouterKeyMasked?: string;
   monthlyBudget: number;
   warningThresholdPct: number;
   hardStop: boolean;
   expensiveTestThreshold: number;
-  defaultBattleMode: "single" | "duel" | "champion";
-  defaultRubric: "standard" | "code" | "writing" | "minimal";
+  defaultBlindMode: boolean;
+  defaultRubric: string; // rubric id (see Rubric); seeded with built-ins
   defaultPromptCategory: PromptCategory;
   defaultResponseFormat: "side" | "stack";
-  theme: "dark" | "light" | "system";
   defaultLandingPage: "dashboard" | "models" | "prompts" | "arena";
-  language: string;
   timezone: string;
   dateFormat: string;
   timeFormat: "12h" | "24h";
-  autoSave: boolean;
   confirmBeforeDeleting: boolean;
   showCostEstimates: boolean;
   enableAnimations: boolean;
+  notifications: {
+    battleCompleted: boolean;
+    budgetThreshold: boolean;
+    newModels: boolean;
+  };
+}
+
+export type NotificationKind = "battle" | "budget" | "sync";
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body?: string;
+  href?: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface SavedSetup {
+  id: string;
+  name: string;
+  promptId?: string;
+  modelIds: string[];
+  blindMode: boolean;
+  rubric: string;
+  useCase?: string;
+  createdAt: string;
+}
+
+export interface RubricDimension {
+  key: string;
+  label: string;
+  weight: number;
+}
+
+export interface Rubric {
+  id: string;
+  name: string;
+  dims: RubricDimension[];
 }

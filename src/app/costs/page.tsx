@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Wallet,
   TrendingUp,
@@ -10,6 +10,8 @@ import {
   Layers
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { EMPTY_MODEL_STATS, computeModelStatsMap } from "@/lib/stats";
+import { CHART_PALETTE } from "@/lib/palette";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { ProgressRing } from "@/components/ui/ring";
@@ -21,11 +23,23 @@ import { cn, formatCurrency, formatCurrencyCompact } from "@/lib/utils";
 
 export default function CostsPage() {
   const { battles, models, settings } = useStore();
+  const [range, setRange] = useState<"7" | "30" | "90" | "all">("30");
 
-  const totalSpend = battles.reduce((s, b) => s + b.totalCost, 0);
-  const totalBattles = battles.length;
-  const totalResponses = battles.reduce((s, b) => s + b.responses.length, 0);
-  const totalTokens = battles.reduce(
+  // The report range scopes every aggregate on this page (incl. per-model stats).
+  const scoped = useMemo(() => {
+    if (range === "all") return battles;
+    const days = parseInt(range, 10);
+    const start = Date.now() - days * 86400_000;
+    return battles.filter((b) => new Date(b.createdAt).getTime() >= start);
+  }, [battles, range]);
+
+  const statsMap = useMemo(() => computeModelStatsMap(scoped), [scoped]);
+  const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
+
+  const totalSpend = scoped.reduce((s, b) => s + b.totalCost, 0);
+  const totalBattles = scoped.length;
+  const totalResponses = scoped.reduce((s, b) => s + b.responses.length, 0);
+  const totalTokens = scoped.reduce(
     (s, b) => s + b.responses.reduce((s2, r) => s2 + r.inputTokens + r.outputTokens, 0),
     0
   );
@@ -44,54 +58,58 @@ export default function CostsPage() {
   const spendOverTime = useMemo(() => {
     const buckets = new Array(30).fill(0);
     const day0 = Date.now() - 29 * 86400_000;
-    for (const b of battles) {
+    for (const b of scoped) {
       const t = new Date(b.createdAt).getTime();
       const idx = Math.floor((t - day0) / 86400_000);
       if (idx >= 0 && idx < 30) buckets[idx] += b.totalCost;
     }
     return buckets;
-  }, [battles]);
+  }, [scoped]);
 
   const byProvider = useMemo(() => {
     const map = new Map<string, number>();
     for (const m of models) {
-      if (m.totalSpend > 0) {
-        map.set(m.provider, (map.get(m.provider) ?? 0) + m.totalSpend);
+      const spend = st(m.id).totalSpend;
+      if (spend > 0) {
+        map.set(m.provider, (map.get(m.provider) ?? 0) + spend);
       }
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({
       label,
       value,
       color: palette[i % palette.length]
     }));
-  }, [models]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, statsMap]);
 
   const byCategory = useMemo(() => {
     const map = new Map<string, number>();
-    for (const b of battles) {
+    for (const b of scoped) {
       map.set(b.promptCategory, (map.get(b.promptCategory) ?? 0) + b.totalCost);
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#fb923c"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({
       label,
       value,
       color: palette[i % palette.length]
     }));
-  }, [battles]);
+  }, [scoped]);
 
   const topModels = useMemo(
     () =>
       [...models]
-        .filter((m) => m.totalSpend > 0)
-        .sort((a, b) => b.totalSpend - a.totalSpend)
+        .map((m) => ({ ...m, spend: st(m.id).totalSpend, battles: st(m.id).battlesCount }))
+        .filter((m) => m.spend > 0)
+        .sort((a, b) => b.spend - a.spend)
         .slice(0, 6),
-    [models]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [models, statsMap]
   );
 
   const expensiveBattles = useMemo(
-    () => [...battles].sort((a, b) => b.totalCost - a.totalCost).slice(0, 4),
-    [battles]
+    () => [...scoped].sort((a, b) => b.totalCost - a.totalCost).slice(0, 4),
+    [scoped]
   );
 
   return (
@@ -102,7 +120,19 @@ export default function CostsPage() {
         description="Track spending, analyze usage, and optimize your testing budget."
         actions={
           <>
-            <button className="btn-secondary">Report Range</button>
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <span className="text-text-muted">Date range</span>
+              <select
+                className="input w-auto py-1.5"
+                value={range}
+                onChange={(e) => setRange(e.target.value as typeof range)}
+              >
+                <option value="7">Last 7 days</option>
+                <option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="all">All time</option>
+              </select>
+            </label>
             <Link href="/settings" className="btn-primary">
               <Wallet size={14} /> Adjust Budget
             </Link>
@@ -206,12 +236,13 @@ export default function CostsPage() {
                 xLabel="Avg cost per battle ($)"
                 yLabel="Avg score"
                 points={[...models]
-                  .filter((m) => m.totalSpend > 0 && m.battlesCount > 0)
-                  .map((m, i) => ({
-                    x: m.totalSpend / Math.max(1, m.battlesCount),
-                    y: m.avgScore,
+                  .map((m) => ({ m, s: st(m.id) }))
+                  .filter(({ s }) => s.totalSpend > 0 && s.battlesCount > 0)
+                  .map(({ m, s }, i) => ({
+                    x: s.avgCostPerBattle,
+                    y: s.avgScore,
                     label: m.name.split(" ")[0],
-                    size: Math.max(4, Math.min(12, m.battlesCount / 4)),
+                    size: Math.max(4, Math.min(12, s.battlesCount / 4)),
                     color: ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa"][i % 7]
                   }))}
                 className="w-full"
@@ -246,11 +277,11 @@ export default function CostsPage() {
                     {m.name}
                   </Link>
                   <span className="text-xs text-text-secondary">{m.provider}</span>
-                  <span className="text-xs text-text-secondary">{m.battlesCount}</span>
+                  <span className="text-xs text-text-secondary">{m.battles}</span>
                   <span className="text-xs text-text-secondary">
-                    {formatCurrency(m.totalSpend / Math.max(1, m.battlesCount))}
+                    {formatCurrency(m.spend / Math.max(1, m.battles))}
                   </span>
-                  <span className="text-xs font-semibold text-text-primary">{formatCurrency(m.totalSpend)}</span>
+                  <span className="text-xs font-semibold text-text-primary">{formatCurrency(m.spend)}</span>
                 </div>
               ))}
               {topModels.length === 0 && (
@@ -320,7 +351,7 @@ export default function CostsPage() {
                 <div key={m.id} className="flex items-center gap-2 text-xs">
                   <ProviderLogo provider={m.provider} size={22} />
                   <span className="flex-1 truncate text-text-primary">{m.name}</span>
-                  <span className="text-text-muted">{formatCurrency(m.totalSpend)}</span>
+                  <span className="text-text-muted">{formatCurrency(m.spend)}</span>
                 </div>
               ))}
             </div>

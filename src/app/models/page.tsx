@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Star,
   StarOff,
@@ -11,17 +11,27 @@ import {
   Search,
   Filter,
   Sparkles,
-  Layers
+  Layers,
+  Loader2,
+  Plus,
+  Archive,
+  Trash2
 } from "lucide-react";
-import { useStore } from "@/lib/store";
+import { useStore, useModelStatsMap } from "@/lib/store";
+import { EMPTY_MODEL_STATS, type ModelStats } from "@/lib/stats";
+import { CHART_PALETTE } from "@/lib/palette";
 import { PageHeader } from "@/components/shell/page-header";
-import { Sparkline } from "@/components/ui/sparkline";
 import { Donut } from "@/components/ui/donut";
 import { IconBadge } from "@/components/ui/icon";
-import { cn, formatCurrency, seededSeries } from "@/lib/utils";
+import { cn, formatCurrency, formatRelative, welcomeGreeting, uid } from "@/lib/utils";
+import { fetchOpenRouterCatalog, mergeCatalog } from "@/lib/openrouter";
+import { ModelEditor, type ModelDraft } from "@/components/models/model-editor";
+import { useSort, SortHeader } from "@/components/ui/sortable";
 import { ProviderLogo } from "@/components/ui/provider-logo";
 import { Stars } from "@/components/ui/stars";
 import type { DecisionStatus, Model } from "@/lib/types";
+
+const PAGE_SIZE = 50;
 
 const STATUS_COLORS: Record<DecisionStatus, string> = {
   unreviewed: "chip",
@@ -34,14 +44,76 @@ const STATUS_COLORS: Record<DecisionStatus, string> = {
 };
 
 export default function ModelsPage() {
-  const { models, toggleFavorite } = useStore();
+  const { models, toggleFavorite, updateModel, addModel, deleteModel, settings, setCatalog, lastSyncedAt, notify } =
+    useStore();
+  const statsMap = useModelStatsMap();
+  const [editorOpen, setEditorOpen] = useState(false);
+
+  function addCustomModel(d: ModelDraft) {
+    addModel({
+      id: uid("m"),
+      name: d.name.trim(),
+      provider: d.provider.trim(),
+      modelId: d.modelId.trim(),
+      description: d.description.trim() || undefined,
+      openSource: d.openSource,
+      free: d.free,
+      contextLength: d.contextLength,
+      inputPricePerMTok: d.inputPricePerMTok,
+      outputPricePerMTok: d.outputPricePerMTok,
+      capabilities: d.capabilities,
+      tags: [],
+      favorite: false,
+      decisionStatus: "unreviewed",
+      source: "custom",
+      addedAt: new Date().toISOString()
+    });
+  }
+
+  function archiveModel(m: Model) {
+    updateModel(m.id, { decisionStatus: m.decisionStatus === "archived" ? "unreviewed" : "archived" });
+  }
+
+  function removeModel(m: Model) {
+    if (settings.confirmBeforeDeleting && !window.confirm(`Delete custom model "${m.name}"?`)) return;
+    deleteModel(m.id);
+  }
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<string>("all");
   const [openSource, setOpenSource] = useState<string>("all");
   const [pricing, setPricing] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [showArchived, setShowArchived] = useState(false);
+  const [hideUnreviewed, setHideUnreviewed] = useState(false);
+  const [newOnly, setNewOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+
+  async function refreshModels() {
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const catalog = await fetchOpenRouterCatalog({ apiKey: settings.openRouterKey });
+      const syncedAt = new Date().toISOString();
+      const { models: merged, added, updated } = mergeCatalog(models, catalog, syncedAt);
+      setCatalog(merged, syncedAt);
+      setSyncMsg(`Synced ${catalog.length} models — ${added} new, ${updated} updated.`);
+      if (added > 0 && settings.notifications.newModels) {
+        notify({
+          kind: "sync",
+          title: `${added} new model${added === 1 ? "" : "s"} from OpenRouter`,
+          body: "Review them in the model library.",
+          href: "/models"
+        });
+      }
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? `Sync failed: ${err.message}` : "Sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   const providers = useMemo(
     () => Array.from(new Set(models.map((m) => m.provider))).sort(),
@@ -51,6 +123,8 @@ export default function ModelsPage() {
   const filtered = useMemo(() => {
     return models.filter((m) => {
       if (!showArchived && m.decisionStatus === "archived") return false;
+      if (hideUnreviewed && m.decisionStatus === "unreviewed") return false;
+      if (newOnly && !(m.addedAt && lastSyncedAt && m.addedAt === lastSyncedAt)) return false;
       if (query) {
         const q = query.toLowerCase();
         if (
@@ -68,7 +142,34 @@ export default function ModelsPage() {
       if (status !== "all" && m.decisionStatus !== status) return false;
       return true;
     });
-  }, [models, query, provider, openSource, pricing, status, showArchived]);
+  }, [models, query, provider, openSource, pricing, status, showArchived, hideUnreviewed, newOnly, lastSyncedAt]);
+
+  const newSinceSyncCount = useMemo(
+    () => (lastSyncedAt ? models.filter((m) => m.addedAt === lastSyncedAt).length : 0),
+    [models, lastSyncedAt]
+  );
+
+  const sort = useSort(
+    filtered,
+    {
+      name: (m) => m.name.toLowerCase(),
+      context: (m) => m.contextLength,
+      inPrice: (m) => m.inputPricePerMTok,
+      outPrice: (m) => m.outputPricePerMTok,
+      score: (m) => statsMap.get(m.id)?.avgScore ?? 0,
+      status: (m) => m.decisionStatus
+    },
+    "score",
+    "desc"
+  );
+
+  const pageCount = Math.max(1, Math.ceil(sort.sorted.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = sort.sorted.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(0);
+  }, [query, provider, openSource, pricing, status, showArchived, hideUnreviewed, newOnly]);
 
   const stats = useMemo(() => {
     const reviewed = filtered.filter((m) => m.decisionStatus !== "unreviewed").length;
@@ -86,7 +187,7 @@ export default function ModelsPage() {
         map.set(c, (map.get(c) ?? 0) + 1);
       }
     }
-    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#f472b6", "#fb923c"];
+    const palette = CHART_PALETTE;
     return Array.from(map.entries()).map(([label, value], i) => ({
       label,
       value,
@@ -109,32 +210,52 @@ export default function ModelsPage() {
     setPricing("all");
     setStatus("all");
     setShowArchived(false);
+    setHideUnreviewed(false);
+    setNewOnly(false);
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        greeting="Welcome back, Abdar"
+        greeting={welcomeGreeting(settings.profile.displayName)}
         title="Model Library"
         description="Browse, filter, and govern available models across providers."
         actions={
           <>
-            <button className="btn-secondary">
-              <RefreshCcw size={14} /> Refresh Models
+            <button onClick={() => setEditorOpen(true)} className="btn-secondary">
+              <Plus size={14} /> Add custom
             </button>
-            <Link
-              href={
-                selected.size >= 2
-                  ? `/arena?models=${Array.from(selected).join(",")}`
-                  : "/arena"
-              }
-              className={cn("btn-primary", selected.size < 2 && "opacity-60")}
-            >
-              <GitBranch size={14} /> Compare Selected
-            </Link>
+            <button onClick={refreshModels} disabled={syncing} className="btn-secondary">
+              {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCcw size={14} />}
+              {syncing ? "Syncing…" : "Refresh Models"}
+            </button>
+            {selected.size >= 2 ? (
+              <Link href={`/arena?models=${Array.from(selected).join(",")}`} className="btn-primary">
+                <GitBranch size={14} /> Compare Selected
+              </Link>
+            ) : (
+              <button
+                className="btn-primary pointer-events-none opacity-50"
+                aria-disabled="true"
+                title="Select 2+ models to compare"
+              >
+                <GitBranch size={14} /> Compare Selected
+              </button>
+            )}
           </>
         }
       />
+
+      {(lastSyncedAt || syncMsg) && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+          {lastSyncedAt && (
+            <span>
+              Synced {formatRelative(lastSyncedAt)} · {models.length} models
+            </span>
+          )}
+          {syncMsg && <span className="text-text-secondary">· {syncMsg}</span>}
+        </div>
+      )}
 
       <div className="grid grid-cols-12 gap-6">
         {/* Filters + summary cards */}
@@ -187,6 +308,28 @@ export default function ModelsPage() {
                 />
                 Show archived
               </label>
+              <label className="flex items-center gap-2 text-xs text-text-secondary">
+                <input
+                  type="checkbox"
+                  checked={hideUnreviewed}
+                  onChange={(e) => setHideUnreviewed(e.target.checked)}
+                  className="accent-brand-violet"
+                />
+                Hide unreviewed
+              </label>
+              {newSinceSyncCount > 0 && (
+                <button
+                  onClick={() => setNewOnly((v) => !v)}
+                  className={cn(
+                    "rounded-lg px-2.5 py-1 text-xs transition",
+                    newOnly
+                      ? "bg-brand-cyan/15 text-brand-cyan border border-brand-cyan/40"
+                      : "border border-border text-text-secondary hover:border-border-strong"
+                  )}
+                >
+                  New since sync · {newSinceSyncCount}
+                </button>
+              )}
               <button onClick={clearFilters} className="btn-ghost">
                 <X size={12} /> Clear
               </button>
@@ -206,33 +349,64 @@ export default function ModelsPage() {
 
           {/* Table */}
           <div className="panel overflow-hidden">
-            <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_64px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
+            <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_84px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
               <span></span>
-              <span>Model</span>
+              <SortHeader label="Model" sortKey="name" sort={sort} />
               <span>Type</span>
-              <span>Context</span>
-              <span>Price (in / out)</span>
+              <SortHeader label="Context" sortKey="context" sort={sort} />
+              <SortHeader label="In price" sortKey="inPrice" sort={sort} />
               <span>Capabilities</span>
-              <span>Score</span>
-              <span>Status</span>
+              <SortHeader label="Score" sortKey="score" sort={sort} />
+              <SortHeader label="Status" sortKey="status" sort={sort} />
               <span></span>
             </div>
             <div className="divide-y divide-border-subtle/60">
-              {filtered.map((m) => (
+              {pageRows.map((m) => (
                 <ModelRow
                   key={m.id}
                   m={m}
+                  stats={statsMap.get(m.id) ?? EMPTY_MODEL_STATS}
                   selected={selected.has(m.id)}
                   onSelect={() => toggleSelect(m.id)}
                   onFavorite={() => toggleFavorite(m.id)}
+                  onArchive={() => archiveModel(m)}
+                  onDelete={m.source === "custom" ? () => removeModel(m) : undefined}
                 />
               ))}
               {filtered.length === 0 && (
                 <div className="px-4 py-8 text-center text-sm text-text-muted">
-                  No models match those filters.
+                  {models.length === 0
+                    ? "No models yet. Click Refresh Models to sync the live OpenRouter catalog."
+                    : "No models match those filters."}
                 </div>
               )}
             </div>
+            {filtered.length > PAGE_SIZE && (
+              <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2 text-[11px] text-text-muted">
+                <span>
+                  {safePage * PAGE_SIZE + 1}–{Math.min(filtered.length, (safePage + 1) * PAGE_SIZE)} of {filtered.length}
+                </span>
+                <span className="flex items-center gap-1">
+                  <button
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    disabled={safePage === 0}
+                    className="rounded px-2 py-0.5 hover:bg-bg-hover disabled:opacity-40"
+                  >
+                    ‹
+                  </button>
+                  <span className="rounded bg-bg-elevated px-2 py-0.5 text-text-primary">
+                    {safePage + 1} / {pageCount}
+                  </span>
+                  <button
+                    onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                    disabled={safePage >= pageCount - 1}
+                    className="rounded px-2 py-0.5 hover:bg-bg-hover disabled:opacity-40"
+                  >
+                    ›
+                  </button>
+                </span>
+              </div>
+            )}
           </div>
         </section>
 
@@ -317,6 +491,8 @@ export default function ModelsPage() {
           </div>
         </aside>
       </div>
+
+      <ModelEditor open={editorOpen} onClose={() => setEditorOpen(false)} onSave={addCustomModel} />
     </div>
   );
 }
@@ -356,14 +532,20 @@ function Row({ label, value, accent = false }: { label: string; value: number | 
 
 function ModelRow({
   m,
+  stats,
   selected,
   onSelect,
-  onFavorite
+  onFavorite,
+  onArchive,
+  onDelete
 }: {
   m: Model;
+  stats: ModelStats;
   selected: boolean;
   onSelect: () => void;
   onFavorite: () => void;
+  onArchive: () => void;
+  onDelete?: () => void;
 }) {
   const capChip: Record<string, string> = {
     text: "chip",
@@ -377,7 +559,7 @@ function ModelRow({
     tools: "chip-violet"
   };
   return (
-    <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_64px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
+    <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_84px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
       <input
         type="checkbox"
         checked={selected}
@@ -425,9 +607,9 @@ function ModelRow({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Stars value={m.avgScore} size={10} />
+        <Stars value={stats.avgScore} size={10} />
         <span className="text-xs font-semibold text-text-primary">
-          {m.avgScore > 0 ? m.avgScore.toFixed(1) : "—"}
+          {stats.avgScore > 0 ? stats.avgScore.toFixed(1) : "—"}
         </span>
       </div>
       <div>
@@ -435,7 +617,7 @@ function ModelRow({
           {m.decisionStatus}
         </span>
       </div>
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end gap-0.5">
         <button
           onClick={onFavorite}
           className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-status-warning"
@@ -443,12 +625,24 @@ function ModelRow({
         >
           {m.favorite ? <Star size={14} className="fill-status-warning text-status-warning" /> : <StarOff size={14} />}
         </button>
-        <Sparkline
-          data={seededSeries(`row-${m.id}`, 8)}
-          width={40}
-          height={16}
-          color="#7c6cff"
-        />
+        <button
+          onClick={onArchive}
+          className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-text-primary"
+          aria-label={m.decisionStatus === "archived" ? "Unarchive model" : "Archive model"}
+          title={m.decisionStatus === "archived" ? "Unarchive" : "Archive"}
+        >
+          <Archive size={13} />
+        </button>
+        {onDelete && (
+          <button
+            onClick={onDelete}
+            className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-status-danger"
+            aria-label="Delete custom model"
+            title="Delete custom model"
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
       </div>
     </div>
   );
