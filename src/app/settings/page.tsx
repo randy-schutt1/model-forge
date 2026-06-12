@@ -22,9 +22,10 @@ import {
   Activity
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { APP_VERSION } from "@/lib/constants";
 import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 type Tab =
   | "general"
@@ -48,8 +49,18 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { settings, updateSettings, resetAll } = useStore();
+  const { settings, updateSettings, resetAll, models, prompts, battles } = useStore();
   const [tab, setTab] = useState<Tab>("general");
+
+  // Real account metrics derived from the actual stored payload.
+  const storageBytes =
+    typeof JSON !== "undefined"
+      ? JSON.stringify({ models, prompts, battles, settings }).length
+      : 0;
+  const storageKb = (storageBytes / 1024).toFixed(1);
+  const firstBattleDate = battles.length
+    ? battles.reduce((min, b) => (b.createdAt < min ? b.createdAt : min), battles[0].createdAt)
+    : null;
   const [apiInput, setApiInput] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -123,6 +134,22 @@ export default function SettingsPage() {
 
           {tab === "general" && (
             <div className="space-y-4">
+              <Card title="Profile" icon={<Users size={14} />}>
+                <FieldGrid>
+                  <Field label="Display name">
+                    <input
+                      className="input"
+                      placeholder="Your name"
+                      value={settings.profile.displayName}
+                      onChange={(e) => updateSettings({ profile: { displayName: e.target.value } })}
+                    />
+                  </Field>
+                </FieldGrid>
+                <p className="mt-2 text-[11px] text-text-muted">
+                  Used for the dashboard greeting and the top-bar avatar.
+                </p>
+              </Card>
+
               <Card title="Display preferences" icon={<SettingsIcon size={14} />}>
                 <FieldGrid>
                   <Field label="Theme">
@@ -409,23 +436,31 @@ export default function SettingsPage() {
           </div>
 
           <div className="panel p-5">
-            <div className="mb-3 text-sm font-medium text-text-primary">Account overview</div>
+            <div className="mb-3 text-sm font-medium text-text-primary">Workspace overview</div>
             <ul className="space-y-2 text-xs">
               <li className="flex items-center justify-between">
-                <span className="text-text-muted">Email</span>
-                <span className="text-text-primary">abdar.larsson@modelforge.io</span>
+                <span className="text-text-muted">Models</span>
+                <span className="text-text-primary">{models.length}</span>
               </li>
               <li className="flex items-center justify-between">
-                <span className="text-text-muted">Plan</span>
-                <span className="text-text-primary">Self-hosted</span>
+                <span className="text-text-muted">Prompts</span>
+                <span className="text-text-primary">{prompts.length}</span>
               </li>
               <li className="flex items-center justify-between">
-                <span className="text-text-muted">Member since</span>
-                <span className="text-text-primary">May 2026</span>
+                <span className="text-text-muted">Battles</span>
+                <span className="text-text-primary">{battles.length}</span>
               </li>
               <li className="flex items-center justify-between">
-                <span className="text-text-muted">Last activity</span>
-                <span className="text-text-primary">Just now</span>
+                <span className="text-text-muted">Storage used</span>
+                <span className="text-text-primary">{storageKb} KB</span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span className="text-text-muted">First battle</span>
+                <span className="text-text-primary">{firstBattleDate ? formatDate(firstBattleDate) : "—"}</span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span className="text-text-muted">Version</span>
+                <span className="text-text-primary">v{APP_VERSION}</span>
               </li>
             </ul>
           </div>

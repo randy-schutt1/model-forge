@@ -35,8 +35,13 @@ async function callOpenRouter(opts: {
   apiKey: string;
   modelId: string;
   prompt: string;
-}): Promise<{ content: string; latencyMs: number; inputTokens: number; outputTokens: number }>
-{
+}): Promise<{
+  content: string;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  apiCost?: number;
+}> {
   const t0 = performance.now();
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -48,7 +53,9 @@ async function callOpenRouter(opts: {
     },
     body: JSON.stringify({
       model: opts.modelId,
-      messages: [{ role: "user", content: opts.prompt }]
+      messages: [{ role: "user", content: opts.prompt }],
+      // Ask OpenRouter to report real token usage and the actual credit cost.
+      usage: { include: true }
     })
   });
   if (!res.ok) {
@@ -58,11 +65,13 @@ async function callOpenRouter(opts: {
   const content = json?.choices?.[0]?.message?.content ?? "";
   const inputTokens = json?.usage?.prompt_tokens ?? estimateTokens(opts.prompt);
   const outputTokens = json?.usage?.completion_tokens ?? estimateTokens(content);
+  const apiCost = typeof json?.usage?.cost === "number" ? json.usage.cost : undefined;
   return {
     content,
     latencyMs: Math.round(performance.now() - t0),
     inputTokens,
-    outputTokens
+    outputTokens,
+    apiCost
   };
 }
 
@@ -89,6 +98,7 @@ export async function runBattle({
         let latencyMs: number;
         let inputTokens: number;
         let outputTokens: number;
+        let apiCost: number | undefined;
 
         if (apiKey) {
           const result = await callOpenRouter({
@@ -100,6 +110,7 @@ export async function runBattle({
           latencyMs = result.latencyMs;
           inputTokens = result.inputTokens;
           outputTokens = result.outputTokens;
+          apiCost = result.apiCost;
         } else {
           // Mock: simulate latency variation per model
           const base = 1800;
@@ -111,9 +122,12 @@ export async function runBattle({
           outputTokens = estimateTokens(content);
         }
 
-        const cost =
+        // Prefer OpenRouter's reported cost; fall back to the local pricing table.
+        const estimated =
           (inputTokens / 1_000_000) * model.inputPricePerMTok +
           (outputTokens / 1_000_000) * model.outputPricePerMTok;
+        const cost = apiCost != null ? apiCost : estimated;
+        const costSource: "api" | "estimated" = apiCost != null ? "api" : "estimated";
 
         const resp: BattleResponse = {
           id: uid("r"),
@@ -125,7 +139,8 @@ export async function runBattle({
           latencyMs,
           inputTokens,
           outputTokens,
-          cost
+          cost,
+          costSource
         };
         onProgress?.(resp);
         return resp;

@@ -3,6 +3,8 @@ import "./globals.css";
 import { StoreProvider } from "@/lib/store";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
+import { DemoBanner } from "@/components/shell/demo-banner";
+import { HydrationGate } from "@/components/shell/hydration-gate";
 
 export const metadata: Metadata = {
   title: "Model Forge — Private AI Model Bench",
@@ -23,9 +25,12 @@ export default function RootLayout({
             <Sidebar />
             <div className="flex min-w-0 flex-1 flex-col">
               <Topbar />
+              <DemoBanner />
               <main className="relative flex-1 overflow-x-hidden">
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-hero-radial opacity-90" />
-                <div className="relative px-5 py-6 md:px-7">{children}</div>
+                <div className="relative px-5 py-6 md:px-7">
+                  <HydrationGate>{children}</HydrationGate>
+                </div>
               </main>
             </div>
           </div>

@@ -595,6 +595,7 @@ export const seedBattles: Battle[] = [
 ];
 
 export const defaultSettings: Settings = {
+  profile: { displayName: "" },
   openRouterKey: undefined,
   openRouterKeyMasked: undefined,
   monthlyBudget: 5000,

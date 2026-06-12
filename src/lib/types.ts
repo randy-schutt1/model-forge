@@ -34,6 +34,8 @@ export interface Model {
   favorite: boolean;
   decisionStatus: DecisionStatus;
   notes?: string;
+  source?: "seed" | "openrouter" | "custom"; // provenance; "custom" models are user-deletable
+  addedAt?: string; // when this model entered the catalog (used for "new since last sync")
   // Performance aggregates are NOT stored here — derive them from the battle
   // log via src/lib/stats.ts (computeModelStatsMap). Storing them caused
   // double-counting on every re-save.
@@ -81,6 +83,7 @@ export interface BattleResponse {
   inputTokens: number;
   outputTokens: number;
   cost: number;
+  costSource?: "api" | "estimated"; // "api" = reported by OpenRouter usage accounting
   scores?: ResponseScores;
   notes?: string;
 }
@@ -122,6 +125,7 @@ export interface Battle {
 }
 
 export interface Settings {
+  profile: { displayName: string };
   openRouterKey?: string; // stored hashed/masked in display
   openRouterKeyMasked?: string;
   monthlyBudget: number;

@@ -13,7 +13,8 @@ import {
   Layers,
   Wallet,
   Sparkles,
-  Trophy
+  Trophy,
+  TrendingDown
 } from "lucide-react";
 import { useStore, useModelStatsMap } from "@/lib/store";
 import { EMPTY_MODEL_STATS } from "@/lib/stats";
@@ -24,17 +25,16 @@ import { ProgressRing } from "@/components/ui/ring";
 import { IconBadge } from "@/components/ui/icon";
 import { ProviderLogo } from "@/components/ui/provider-logo";
 import {
-  avg,
   cn,
   formatCurrency,
   formatCurrencyCompact,
   formatNumber,
   formatRelative,
-  seededSeries
+  welcomeGreeting
 } from "@/lib/utils";
 
 export default function DashboardPage() {
-  const { models, prompts, battles, settings } = useStore();
+  const { models, prompts, battles, settings, loadDemoData } = useStore();
   const statsMap = useModelStatsMap();
   const st = (id: string) => statsMap.get(id) ?? EMPTY_MODEL_STATS;
 
@@ -73,6 +73,24 @@ export default function DashboardPage() {
     ? Math.round((monthSpend / settings.monthlyBudget) * 100)
     : 0;
 
+  // Real 30-day spend buckets + trend (last 15 days vs the prior 15).
+  const spend30 = useMemo(() => {
+    const dayMs = 86400_000;
+    const now = Date.now();
+    const startDay = new Date(now).setHours(0, 0, 0, 0) - 29 * dayMs;
+    const buckets = new Array(30).fill(0);
+    for (const b of battles) {
+      const idx = Math.floor((new Date(b.createdAt).getTime() - startDay) / dayMs);
+      if (idx >= 0 && idx < 30) buckets[idx] += b.totalCost;
+    }
+    const prior = buckets.slice(0, 15).reduce((s, v) => s + v, 0);
+    const latest = buckets.slice(15).reduce((s, v) => s + v, 0);
+    const trendPct = prior > 0 ? Math.round(((latest - prior) / prior) * 100) : latest > 0 ? 100 : 0;
+    return { buckets, trendPct, hasData: buckets.some((v) => v > 0), max: Math.max(...buckets, 1e-6) };
+  }, [battles]);
+
+  const isEmpty = models.length === 0 && prompts.length === 0 && battles.length === 0;
+
   const recent = battles.slice(0, 5);
 
   const top5 = useMemo(
@@ -100,10 +118,14 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models, statsMap]);
 
+  if (isEmpty) {
+    return <Onboarding onLoadDemo={loadDemoData} />;
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
-        greeting="Welcome back, Abdar"
+        greeting={welcomeGreeting(settings.profile.displayName)}
         title="Model Forge"
         description="Compare models. Find the best. Run blind tests, score outputs, and govern your AI stack."
         actions={
@@ -221,12 +243,16 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Sparkline
-                    data={seededSeries(`top-${label}-${model.id}`, 10)}
-                    width={64}
-                    height={22}
-                    color={accent}
-                  />
+                  {st(model.id).scoreHistory.length >= 2 ? (
+                    <Sparkline
+                      data={st(model.id).scoreHistory.slice(-10)}
+                      width={64}
+                      height={22}
+                      color={accent}
+                    />
+                  ) : (
+                    <div style={{ width: 64 }} />
+                  )}
                   <div className="text-right">
                     <div className="text-sm font-semibold text-text-primary">
                       {st(model.id).avgScore.toFixed(2)}
@@ -260,6 +286,12 @@ export default function DashboardPage() {
                 .slice(0, 2)
                 .map((id) => models.find((x) => x.id === id)?.name ?? "—")
                 .join(" vs ");
+              const scored = b.responses
+                .map((r) => r.scores?.overall ?? 0)
+                .filter((s) => s > 0)
+                .sort((x, y) => y - x);
+              // True win margin: winner overall minus runner-up overall.
+              const margin = scored.length >= 2 ? scored[0] - scored[1] : 0;
               return (
                 <Link
                   key={b.id}
@@ -285,20 +317,24 @@ export default function DashboardPage() {
                     )}
                   </div>
                   <div className="hidden md:flex w-24 flex-col">
-                    <div className="text-[10px] text-text-muted">Win margin</div>
+                    <div className="text-[10px] text-text-muted" title="Winner overall − runner-up overall">Win margin</div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-hover">
                       <div
                         className="h-full rounded-full bg-violet-cyan"
-                        style={{ width: `${Math.min(100, Math.round((winnerResp?.scores?.overall ?? 0) * 10))}%` }}
+                        style={{ width: `${Math.min(100, margin * 20)}%` }}
                       />
                     </div>
                   </div>
-                  <Sparkline
-                    data={seededSeries(`recent-${b.id}`, 8)}
-                    width={70}
-                    height={22}
-                    color="#22d3ee"
-                  />
+                  {scored.length >= 2 ? (
+                    <Sparkline
+                      data={b.responses.map((r) => r.scores?.overall ?? 0)}
+                      width={70}
+                      height={22}
+                      color="#22d3ee"
+                    />
+                  ) : (
+                    <div style={{ width: 70 }} />
+                  )}
                   <div className="flex items-center gap-2">
                     <div className="text-sm font-semibold text-text-primary">
                       {formatCurrency(b.totalCost)}
@@ -340,24 +376,36 @@ export default function DashboardPage() {
               }
             />
           </div>
-          <div className="mt-4 flex items-end gap-1">
-            {Array.from({ length: 30 }).map((_, i) => (
-              <span
-                key={i}
-                className={cn(
-                  "flex-1 rounded-sm",
-                  i % 7 === 3 ? "bg-brand-cyan/80" : "bg-brand-violet/40"
-                )}
-                style={{ height: `${Math.round((6 + Math.abs(Math.sin(i / 3)) * 26) * 10) / 10}px` }}
-              />
-            ))}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-text-muted">
-            <span>30-day trend</span>
-            <span className="flex items-center gap-1 text-status-success">
-              <TrendingUp size={12} /> +14%
-            </span>
-          </div>
+          {spend30.hasData ? (
+            <>
+              <div className="mt-4 flex items-end gap-1">
+                {spend30.buckets.map((v, i) => (
+                  <span
+                    key={i}
+                    className={cn(
+                      "flex-1 rounded-sm",
+                      v === spend30.max ? "bg-brand-cyan/80" : "bg-brand-violet/40"
+                    )}
+                    style={{ height: `${6 + (v / spend30.max) * 26}px` }}
+                  />
+                ))}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px] text-text-muted">
+                <span>30-day trend</span>
+                <span
+                  className={cn(
+                    "flex items-center gap-1",
+                    spend30.trendPct >= 0 ? "text-status-success" : "text-status-danger"
+                  )}
+                >
+                  {spend30.trendPct >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                  {spend30.trendPct >= 0 ? "+" : ""}{spend30.trendPct}%
+                </span>
+              </div>
+            </>
+          ) : (
+            <div className="mt-4 text-[11px] text-text-muted">No spend in the last 30 days.</div>
+          )}
         </section>
 
         {/* TOP SPEND */}
@@ -422,12 +470,16 @@ export default function DashboardPage() {
                   <div className="truncate text-sm font-medium text-text-primary">{m.name}</div>
                   <div className="text-[11px] text-text-muted">{m.provider} • {formatNumber(st(m.id).battlesCount)} battles</div>
                 </div>
-                <Sparkline
-                  data={seededSeries(`top5-${m.id}`, 8)}
-                  width={70}
-                  height={22}
-                  color="#7c6cff"
-                />
+                {st(m.id).scoreHistory.length >= 2 ? (
+                  <Sparkline
+                    data={st(m.id).scoreHistory.slice(-10)}
+                    width={70}
+                    height={22}
+                    color="#7c6cff"
+                  />
+                ) : (
+                  <div style={{ width: 70 }} />
+                )}
                 <div className="w-14 text-right">
                   <div className="text-sm font-semibold text-text-primary">{st(m.id).avgScore.toFixed(2)}</div>
                 </div>
@@ -435,6 +487,52 @@ export default function DashboardPage() {
             ))}
           </div>
         </section>
+      </div>
+    </div>
+  );
+}
+
+function Onboarding({ onLoadDemo }: { onLoadDemo: () => void }) {
+  const steps = [
+    { icon: <Wallet size={16} />, title: "Connect OpenRouter", desc: "Add your API key in Settings to run real model calls.", href: "/settings" },
+    { icon: <Layers size={16} />, title: "Sync the model catalog", desc: "Pull 300+ live models from OpenRouter on the Models page.", href: "/models" },
+    { icon: <Swords size={16} />, title: "Run your first battle", desc: "Pick a prompt, choose 2+ models, and score blind.", href: "/arena" }
+  ];
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 py-10">
+      <div className="panel relative overflow-hidden p-8 text-center">
+        <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full bg-brand-violet/20 blur-3xl" />
+        <div className="absolute -bottom-16 left-20 h-56 w-56 rounded-full bg-brand-cyan/15 blur-3xl" />
+        <div className="relative">
+          <span className="chip-violet mx-auto w-fit"><Sparkles size={11} /> Welcome to Model Forge</span>
+          <h2 className="mt-4 text-3xl font-semibold text-text-primary">
+            Your private model <span className="text-gradient">evaluation bench</span>
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-text-muted">
+            No data yet. Connect OpenRouter and run real evaluations, or load demo data to explore the app first.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Link href="/settings" className="btn-primary">
+              <Wallet size={14} /> Connect OpenRouter
+            </Link>
+            <button onClick={onLoadDemo} className="btn-secondary">
+              <Sparkles size={14} /> Load demo data
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {steps.map((s, i) => (
+          <Link key={s.title} href={s.href} className="panel p-5 transition hover:border-brand-violet/40">
+            <div className="mb-2 flex items-center gap-2">
+              <IconBadge tone="violet">{s.icon}</IconBadge>
+              <span className="text-[10px] uppercase tracking-wider text-text-muted">Step {i + 1}</span>
+            </div>
+            <div className="text-sm font-medium text-text-primary">{s.title}</div>
+            <div className="mt-1 text-[11px] text-text-muted">{s.desc}</div>
+          </Link>
+        ))}
       </div>
     </div>
   );

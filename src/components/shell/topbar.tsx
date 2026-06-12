@@ -9,6 +9,7 @@ import { useMemo } from "react";
 export function Topbar() {
   const { settings, battles } = useStore();
   const hasKey = Boolean(settings.openRouterKey || settings.openRouterKeyMasked);
+  const displayName = settings.profile?.displayName?.trim() ?? "";
 
   const monthSpend = useMemo(() => {
     const now = new Date();
@@ -79,11 +80,11 @@ export function Topbar() {
         className="flex items-center gap-2 rounded-xl border border-border-subtle bg-bg-card px-2 py-1.5"
       >
         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-cyan text-xs font-semibold text-white">
-          A
+          {displayName ? displayName.charAt(0).toUpperCase() : "?"}
         </div>
         <div className="hidden md:block leading-tight pr-1">
-          <div className="text-xs font-medium text-text-primary">Alex Lawson</div>
-          <div className="text-[10px] text-text-muted">Owner</div>
+          <div className="text-xs font-medium text-text-primary">{displayName || "Set your name"}</div>
+          <div className="text-[10px] text-text-muted">Local workspace</div>
         </div>
       </Link>
     </header>

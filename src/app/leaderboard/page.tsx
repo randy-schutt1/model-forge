@@ -16,7 +16,7 @@ import { Sparkline } from "@/components/ui/sparkline";
 import { Donut } from "@/components/ui/donut";
 import { Stars } from "@/components/ui/stars";
 import { ProviderLogo } from "@/components/ui/provider-logo";
-import { cn, formatCurrency, seededSeries } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import type { Battle, Model, PromptCategory } from "@/lib/types";
 
 type Tab = "overall" | PromptCategory | "value" | "open";
@@ -303,12 +303,14 @@ function Row({ i, e, tab }: { i: number; e: RankEntry; tab: Tab }) {
         {s.avgCostPerBattle > 0 ? formatCurrency(s.avgCostPerBattle) : "—"}
       </div>
       <div className="flex items-center gap-1">
-        <Sparkline
-          data={seededSeries(`lb-${m.id}`, 8)}
-          width={50}
-          height={18}
-          color="#22d3ee"
-        />
+        {s.latencyHistory.length >= 2 && (
+          <Sparkline
+            data={s.latencyHistory.slice(-10)}
+            width={50}
+            height={18}
+            color="#22d3ee"
+          />
+        )}
         <span className="text-[11px] text-text-secondary">
           {s.avgLatencyMs ? `${(s.avgLatencyMs / 1000).toFixed(1)}s` : "—"}
         </span>

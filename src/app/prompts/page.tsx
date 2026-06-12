@@ -20,7 +20,7 @@ import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
 import { PromptEditor } from "@/components/prompts/prompt-editor";
-import { cn, formatRelative } from "@/lib/utils";
+import { cn, formatRelative, welcomeGreeting } from "@/lib/utils";
 import type { Prompt, PromptCategory, PromptDifficulty } from "@/lib/types";
 
 const DIFFICULTY_COLORS: Record<PromptDifficulty, string> = {
@@ -92,7 +92,7 @@ export default function PromptsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        greeting="Welcome back, Abdar"
+        greeting={welcomeGreeting(settings.profile.displayName)}
         title="Prompt Library"
         description="Create, organize, and reuse evaluation prompts across use cases."
         actions={

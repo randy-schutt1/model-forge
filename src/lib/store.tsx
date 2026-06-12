@@ -39,7 +39,10 @@ interface StoreCtx extends State {
   hydrated: boolean;
   // Models
   updateModel: (id: string, patch: Partial<Model>) => void;
+  addModel: (m: Model) => void;
+  deleteModel: (id: string) => void;
   toggleFavorite: (id: string) => void;
+  setCatalog: (models: Model[], lastSyncedAt: string) => void;
   // Prompts
   addPrompt: (p: Omit<Prompt, "id" | "createdAt">) => Prompt;
   updatePrompt: (id: string, patch: Partial<Prompt>) => void;
@@ -51,18 +54,34 @@ interface StoreCtx extends State {
   deleteBattle: (id: string) => void;
   // Settings
   updateSettings: (patch: Partial<Settings>) => void;
+  // Demo mode
+  loadDemoData: () => void;
+  clearDemoData: () => void;
   resetAll: () => void;
 }
 
 const Ctx = createContext<StoreCtx | null>(null);
 
+// Empty by default — real users start with a blank slate (sync models from
+// OpenRouter, or load demo data explicitly). No fabricated seed flash.
 const initialState: State = {
-  models: seedModels,
-  prompts: seedPrompts,
-  battles: seedBattles,
+  models: [],
+  prompts: [],
+  battles: [],
   settings: defaultSettings,
   demoMode: false
 };
+
+function demoState(): State {
+  const addedAt = new Date().toISOString();
+  return {
+    models: seedModels.map((m) => ({ ...m, source: "seed" as const, addedAt })),
+    prompts: seedPrompts,
+    battles: seedBattles,
+    settings: defaultSettings,
+    demoMode: true
+  };
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>(initialState);
@@ -101,6 +120,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const addModel = useCallback((m: Model) => {
+    setState((s) => ({ ...s, models: [m, ...s.models] }));
+  }, []);
+
+  const deleteModel = useCallback((id: string) => {
+    setState((s) => ({ ...s, models: s.models.filter((m) => m.id !== id) }));
+  }, []);
+
   const toggleFavorite = useCallback((id: string) => {
     setState((s) => ({
       ...s,
@@ -108,6 +135,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         m.id === id ? { ...m, favorite: !m.favorite } : m
       )
     }));
+  }, []);
+
+  // Replace the catalog after an OpenRouter sync (merge is computed in the caller).
+  const setCatalog = useCallback((models: Model[], lastSyncedAt: string) => {
+    setState((s) => ({ ...s, models, lastSyncedAt }));
   }, []);
 
   const addPrompt = useCallback((p: Omit<Prompt, "id" | "createdAt">) => {
@@ -180,6 +212,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
   }, []);
 
+  const loadDemoData = useCallback(() => {
+    setState((s) => ({ ...demoState(), settings: s.settings }));
+  }, []);
+
+  const clearDemoData = useCallback(() => {
+    setState((s) => ({
+      ...initialState,
+      settings: s.settings,
+      demoMode: false
+    }));
+  }, []);
+
   const resetAll = useCallback(() => {
     setState({ ...initialState });
     try {
@@ -194,7 +238,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ...state,
       hydrated,
       updateModel,
+      addModel,
+      deleteModel,
       toggleFavorite,
+      setCatalog,
       addPrompt,
       updatePrompt,
       deletePrompt,
@@ -203,13 +250,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateBattle,
       deleteBattle,
       updateSettings,
+      loadDemoData,
+      clearDemoData,
       resetAll
     }),
     [
       state,
       hydrated,
       updateModel,
+      addModel,
+      deleteModel,
       toggleFavorite,
+      setCatalog,
       addPrompt,
       updatePrompt,
       deletePrompt,
@@ -218,6 +270,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateBattle,
       deleteBattle,
       updateSettings,
+      loadDemoData,
+      clearDemoData,
       resetAll
     ]
   );

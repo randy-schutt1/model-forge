@@ -302,7 +302,10 @@ function ResultDetailContent() {
                 <span>•</span>
                 <span>{r.outputTokens} out</span>
                 <span>•</span>
-                <span>{formatCurrency(r.cost)}</span>
+                <span title={r.costSource === "api" ? "Reported by OpenRouter" : "Estimated from local pricing"}>
+                  {formatCurrency(r.cost)}
+                  {r.costSource !== "api" && <span className="text-text-muted"> est.</span>}
+                </span>
               </div>
 
               <div className="mb-2 text-sm font-semibold text-text-primary">

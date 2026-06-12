@@ -15,7 +15,7 @@ import { IconBadge } from "@/components/ui/icon";
 import { Sparkline } from "@/components/ui/sparkline";
 import { Stars } from "@/components/ui/stars";
 import { Empty } from "@/components/ui/empty";
-import { cn, formatCurrency, formatDate, formatRelative, seededSeries } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatRelative } from "@/lib/utils";
 import type { DecisionStatus, ModelCapability } from "@/lib/types";
 
 const STATUS_OPTIONS: DecisionStatus[] = [
@@ -107,14 +107,20 @@ export default function ModelDetailPage() {
               <Stat label="Avg latency" value={s.avgLatencyMs ? `${(s.avgLatencyMs / 1000).toFixed(1)}s` : "—"} />
             </div>
             <div className="mt-4">
-              <Sparkline
-                data={seededSeries(`detail-${m.id}`, 30)}
-                width={600}
-                height={60}
-                color="#7c6cff"
-                fill="#7c6cff"
-                className="w-full"
-              />
+              {s.scoreHistory.length >= 2 ? (
+                <Sparkline
+                  data={s.scoreHistory}
+                  width={600}
+                  height={60}
+                  color="#7c6cff"
+                  fill="#7c6cff"
+                  className="w-full"
+                />
+              ) : (
+                <div className="rounded-lg border border-dashed border-border-subtle bg-bg-base/40 px-3 py-4 text-center text-[11px] text-text-muted">
+                  Not enough scored battles to chart a trend yet.
+                </div>
+              )}
             </div>
           </div>
 

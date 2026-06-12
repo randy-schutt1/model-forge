@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/shell/page-header";
 import { IconBadge } from "@/components/ui/icon";
 import { Donut } from "@/components/ui/donut";
 import { ProviderLogo } from "@/components/ui/provider-logo";
-import { cn, formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency, welcomeGreeting } from "@/lib/utils";
 import { runBattle } from "@/lib/battle-runner";
 import type { Battle, Model, Prompt, PromptCategory } from "@/lib/types";
 
@@ -187,7 +187,7 @@ function ArenaContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        greeting="Welcome back, Alex"
+        greeting={welcomeGreeting(settings.profile.displayName)}
         title="Battle Arena"
         description="Pick a prompt, select 2+ models, and run a blind evaluation."
         actions={
