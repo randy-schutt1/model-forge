@@ -1,0 +1,324 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import {
+  Trophy,
+  Crown,
+  Sparkles,
+  ArrowUpRight,
+  Layers
+} from "lucide-react";
+import { useStore } from "@/lib/store";
+import { PageHeader } from "@/components/shell/page-header";
+import { IconBadge } from "@/components/ui/icon";
+import { Sparkline } from "@/components/ui/sparkline";
+import { Donut } from "@/components/ui/donut";
+import { Stars } from "@/components/ui/stars";
+import { ProviderLogo } from "@/components/ui/provider-logo";
+import { cn, formatCurrency, seededSeries } from "@/lib/utils";
+import type { Model, PromptCategory } from "@/lib/types";
+
+type Tab = "overall" | PromptCategory | "value" | "open";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "overall", label: "Overall" },
+  { id: "coding", label: "Coding" },
+  { id: "writing", label: "Writing" },
+  { id: "reasoning", label: "Reasoning" },
+  { id: "design", label: "Design" },
+  { id: "strategy", label: "Strategy" },
+  { id: "translation", label: "Translation" },
+  { id: "data", label: "Data" },
+  { id: "value", label: "Best Value" },
+  { id: "open", label: "Open Source" }
+];
+
+export default function LeaderboardPage() {
+  const { models, battles } = useStore();
+  const [tab, setTab] = useState<Tab>("overall");
+  const [provider, setProvider] = useState("all");
+  const [minBattles, setMinBattles] = useState(0);
+
+  const providers = useMemo(
+    () => Array.from(new Set(models.map((m) => m.provider))).sort(),
+    [models]
+  );
+
+  const ranked = useMemo(() => {
+    let list = [...models];
+    if (provider !== "all") list = list.filter((m) => m.provider === provider);
+    if (tab === "open") list = list.filter((m) => m.openSource);
+    if (tab === "value") {
+      list = list
+        .filter((m) => m.battlesCount > 0 && m.totalSpend > 0)
+        .sort((a, b) => b.avgScore / a.totalSpend - a.avgScore / b.totalSpend);
+    } else if (
+      ["coding", "writing", "reasoning", "design", "strategy", "translation", "data"].includes(
+        tab
+      )
+    ) {
+      const cat = tab as PromptCategory;
+      list = list
+        .map((m) => {
+          const myBattles = battles.filter(
+            (b) => b.promptCategory === cat && b.modelIds.includes(m.id)
+          );
+          const scores = myBattles
+            .flatMap((b) => b.responses.filter((r) => r.modelId === m.id))
+            .map((r) => r.scores?.overall ?? 0)
+            .filter((s) => s > 0);
+          const catScore = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+          return { ...m, _catScore: catScore, _catBattles: myBattles.length };
+        })
+        .sort((a, b) => (b as any)._catScore - (a as any)._catScore);
+    } else {
+      list = list.sort((a, b) => b.avgScore - a.avgScore);
+    }
+    return list.filter((m) => m.battlesCount >= minBattles);
+  }, [models, battles, tab, provider, minBattles]);
+
+  const totalBattles = battles.length;
+  const lastUpdate = battles[0]?.createdAt;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        greeting="Rankings"
+        title="Leaderboard"
+        description="Models ranked by your saved evaluations across categories."
+        actions={
+          <Link href="/arena" className="btn-primary">
+            <Trophy size={14} /> New Battle
+          </Link>
+        }
+      />
+
+      <div className="grid grid-cols-12 gap-6">
+        <section className="col-span-12 lg:col-span-9 space-y-4">
+          <div className="panel p-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs transition",
+                    tab === t.id
+                      ? "bg-brand-violet/15 text-brand-glow border border-brand-violet/40"
+                      : "text-text-secondary border border-transparent hover:bg-bg-hover/60"
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel p-3 flex flex-wrap items-center gap-3">
+            <select className="input w-auto" value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <option value="all">All providers</option>
+              {providers.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              Min. battles
+              <input
+                type="number"
+                min={0}
+                className="input w-20"
+                value={minBattles}
+                onChange={(e) => setMinBattles(parseInt(e.target.value) || 0)}
+              />
+            </label>
+          </div>
+
+          <div className="panel overflow-hidden">
+            <div className="grid grid-cols-[40px_1.4fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_0.6fr] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
+              <span>#</span>
+              <span>Model</span>
+              <span>Avg Score</span>
+              <span>Win Rate</span>
+              <span>Battles</span>
+              <span>Avg Cost</span>
+              <span>Speed</span>
+              <span>Best</span>
+              <span>Status</span>
+            </div>
+            <div className="divide-y divide-border-subtle/60">
+              {ranked.map((m, i) => (
+                <Row key={m.id} i={i} m={m} tab={tab} />
+              ))}
+              {ranked.length === 0 && (
+                <div className="px-4 py-10 text-center text-sm text-text-muted">
+                  No models meet the criteria. Lower the battle threshold.
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2 text-[11px] text-text-muted">
+              <span>Showing {Math.min(ranked.length, 15)} of {ranked.length} models</span>
+              <span className="flex items-center gap-1">
+                <button className="rounded px-2 py-0.5 hover:bg-bg-hover">‹</button>
+                <span className="rounded bg-bg-elevated px-2 py-0.5 text-text-primary">1</span>
+                <button className="rounded px-2 py-0.5 hover:bg-bg-hover">›</button>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <aside className="col-span-12 lg:col-span-3 space-y-4">
+          <div className="panel p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <IconBadge tone="violet"><Sparkles size={14} /></IconBadge>
+              <span className="text-sm font-medium text-text-primary">Leaderboard overview</span>
+            </div>
+            <ul className="space-y-2 text-xs">
+              <Mini label="Models ranked" value={String(models.length)} />
+              <Mini label="Battles tracked" value={String(totalBattles)} />
+              <Mini label="Categories" value="8" />
+              <Mini label="Last update" value={lastUpdate ? new Date(lastUpdate).toLocaleDateString() : "—"} />
+            </ul>
+          </div>
+
+          <div className="panel p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <IconBadge tone="cyan"><Trophy size={14} /></IconBadge>
+              <span className="text-sm font-medium text-text-primary">Top performance by category</span>
+            </div>
+            <ul className="space-y-1.5 text-xs">
+              {["coding", "writing", "reasoning", "design", "translation"].map((c) => {
+                const top = [...models]
+                  .filter((m) =>
+                    battles.some(
+                      (b) =>
+                        b.promptCategory === c &&
+                        b.modelIds.includes(m.id)
+                    )
+                  )
+                  .sort((a, b) => b.avgScore - a.avgScore)[0];
+                return (
+                  <li key={c} className="flex items-center justify-between rounded-md px-1 py-0.5">
+                    <span className="capitalize text-text-muted">{c}</span>
+                    <span className="text-text-primary truncate">{top?.name ?? "—"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          <div className="panel p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <IconBadge tone="amber"><Layers size={14} /></IconBadge>
+              <span className="text-sm font-medium text-text-primary">Open vs closed</span>
+            </div>
+            <div className="flex items-center gap-4">
+              <Donut
+                size={120}
+                thickness={18}
+                data={[
+                  { label: "Closed", value: models.filter((m) => !m.openSource).length, color: "#7c6cff" },
+                  { label: "Open", value: models.filter((m) => m.openSource).length, color: "#22d3ee" }
+                ]}
+                centerLabel={
+                  <>
+                    <div className="text-[10px] text-text-muted">Models</div>
+                    <div className="text-lg font-semibold text-text-primary">{models.length}</div>
+                  </>
+                }
+              />
+              <ul className="space-y-1 text-[11px]">
+                <li className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand-violet" />
+                  Closed {models.filter((m) => !m.openSource).length}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand-cyan" />
+                  Open {models.filter((m) => m.openSource).length}
+                </li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Row({ i, m, tab }: { i: number; m: Model; tab: Tab }) {
+  const winRate = Math.round((m.wins / Math.max(1, m.battlesCount)) * 100);
+  return (
+    <Link
+      href={`/models/${m.id}`}
+      className="grid grid-cols-[40px_1.4fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_0.6fr] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40"
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            "flex h-7 w-7 items-center justify-center rounded-lg text-xs font-semibold",
+            i === 0
+              ? "bg-status-warning/20 text-status-warning"
+              : i < 3
+              ? "bg-brand-violet/15 text-brand-glow"
+              : "bg-bg-elevated text-text-secondary"
+          )}
+        >
+          {i === 0 ? <Crown size={12} /> : i + 1}
+        </span>
+      </div>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <ProviderLogo provider={m.provider} size={28} />
+        <div className="min-w-0">
+          <div className="truncate font-medium text-text-primary">{m.name}</div>
+          <div className="truncate text-[11px] text-text-muted">{m.provider}</div>
+        </div>
+      </div>
+      <div>
+        <div className="flex items-center gap-2">
+          <Stars value={m.avgScore} size={11} />
+          <span className="text-xs text-text-primary">{m.avgScore.toFixed(2)}</span>
+        </div>
+      </div>
+      <div className="text-xs text-text-secondary">{winRate}%</div>
+      <div className="text-xs text-text-secondary">{m.battlesCount}</div>
+      <div className="text-xs text-text-secondary">
+        {formatCurrency(m.totalSpend / Math.max(1, m.battlesCount))}
+      </div>
+      <div className="flex items-center gap-1">
+        <Sparkline
+          data={seededSeries(`lb-${m.id}`, 8)}
+          width={50}
+          height={18}
+          color="#22d3ee"
+        />
+        <span className="text-[11px] text-text-secondary">{(m.avgLatencyMs / 1000).toFixed(1)}s</span>
+      </div>
+      <div className="text-xs capitalize text-text-secondary">{m.bestCategory ?? "—"}</div>
+      <div>
+        <span
+          className={cn(
+            "text-[10px] capitalize",
+            m.decisionStatus === "approved"
+              ? "chip-green"
+              : m.decisionStatus === "rejected"
+              ? "chip-rose"
+              : m.decisionStatus === "conditional"
+              ? "chip-amber"
+              : "chip"
+          )}
+        >
+          {m.decisionStatus}
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+function Mini({ label, value }: { label: string; value: string }) {
+  return (
+    <li className="flex items-center justify-between">
+      <span className="text-text-muted">{label}</span>
+      <span className="font-semibold text-text-primary">{value}</span>
+    </li>
+  );
+}

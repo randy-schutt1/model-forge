@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    background-color: #070a14;
+    color: #e8ecff;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    border-color: rgba(39, 49, 90, 0.6);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(124, 108, 255, 0.18);
+    border-radius: 6px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(124, 108, 255, 0.35);
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-border bg-bg-card/80 backdrop-blur-sm shadow-card;
+  }
+
+  .panel-strong {
+    @apply rounded-2xl border border-border bg-bg-elevated shadow-card;
+  }
+
+  .ring-focus {
+    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet/70 focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition active:scale-[0.98] ring-focus disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .btn-primary {
+    @apply btn bg-violet-cyan text-white shadow-glow-violet hover:brightness-110;
+  }
+
+  .btn-secondary {
+    @apply btn bg-bg-elevated text-text-primary border border-border hover:border-border-strong hover:bg-bg-hover;
+  }
+
+  .btn-ghost {
+    @apply btn text-text-secondary hover:text-text-primary hover:bg-bg-hover;
+  }
+
+  .btn-danger {
+    @apply btn bg-status-danger/15 text-status-danger border border-status-danger/30 hover:bg-status-danger/25;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-border bg-bg-base/80 px-3.5 py-2 text-sm text-text-primary placeholder:text-text-muted ring-focus;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md border border-border/70 bg-bg-elevated/60 px-2 py-0.5 text-[11px] font-medium text-text-secondary;
+  }
+
+  .chip-violet {
+    @apply chip border-brand-violet/30 bg-brand-violet/10 text-brand-glow;
+  }
+  .chip-cyan {
+    @apply chip border-brand-cyan/30 bg-brand-cyan/10 text-brand-cyan;
+  }
+  .chip-amber {
+    @apply chip border-status-warning/30 bg-status-warning/10 text-status-warning;
+  }
+  .chip-green {
+    @apply chip border-status-success/30 bg-status-success/10 text-status-success;
+  }
+  .chip-rose {
+    @apply chip border-status-danger/30 bg-status-danger/10 text-status-danger;
+  }
+
+  .stat-card {
+    @apply panel p-4 flex flex-col gap-1;
+  }
+
+  .grid-bg {
+    background-image: linear-gradient(rgba(124, 108, 255, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(124, 108, 255, 0.04) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.text-gradient {
+  background: linear-gradient(135deg, #c4b5fd 0%, #67e8f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}

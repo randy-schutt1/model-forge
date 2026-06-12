@@ -1,0 +1,455 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import {
+  Star,
+  StarOff,
+  RefreshCcw,
+  GitBranch,
+  X,
+  Search,
+  Filter,
+  Sparkles,
+  Layers
+} from "lucide-react";
+import { useStore } from "@/lib/store";
+import { PageHeader } from "@/components/shell/page-header";
+import { Sparkline } from "@/components/ui/sparkline";
+import { Donut } from "@/components/ui/donut";
+import { IconBadge } from "@/components/ui/icon";
+import { cn, formatCurrency, seededSeries } from "@/lib/utils";
+import { ProviderLogo } from "@/components/ui/provider-logo";
+import { Stars } from "@/components/ui/stars";
+import type { DecisionStatus, Model } from "@/lib/types";
+
+const STATUS_COLORS: Record<DecisionStatus, string> = {
+  unreviewed: "chip",
+  approved: "chip-green",
+  conditional: "chip-amber",
+  rejected: "chip-rose",
+  retest: "chip-cyan",
+  specialized: "chip-violet",
+  archived: "chip"
+};
+
+export default function ModelsPage() {
+  const { models, toggleFavorite } = useStore();
+  const [query, setQuery] = useState("");
+  const [provider, setProvider] = useState<string>("all");
+  const [openSource, setOpenSource] = useState<string>("all");
+  const [pricing, setPricing] = useState<string>("all");
+  const [status, setStatus] = useState<string>("all");
+  const [showArchived, setShowArchived] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const providers = useMemo(
+    () => Array.from(new Set(models.map((m) => m.provider))).sort(),
+    [models]
+  );
+
+  const filtered = useMemo(() => {
+    return models.filter((m) => {
+      if (!showArchived && m.decisionStatus === "archived") return false;
+      if (query) {
+        const q = query.toLowerCase();
+        if (
+          !m.name.toLowerCase().includes(q) &&
+          !m.provider.toLowerCase().includes(q) &&
+          !m.modelId.toLowerCase().includes(q) &&
+          !m.tags.join(" ").toLowerCase().includes(q)
+        ) return false;
+      }
+      if (provider !== "all" && m.provider !== provider) return false;
+      if (openSource === "open" && !m.openSource) return false;
+      if (openSource === "closed" && m.openSource) return false;
+      if (pricing === "free" && !m.free) return false;
+      if (pricing === "paid" && m.free) return false;
+      if (status !== "all" && m.decisionStatus !== status) return false;
+      return true;
+    });
+  }, [models, query, provider, openSource, pricing, status, showArchived]);
+
+  const stats = useMemo(() => {
+    const reviewed = filtered.filter((m) => m.decisionStatus !== "unreviewed").length;
+    const approved = filtered.filter((m) => m.decisionStatus === "approved").length;
+    const totalContext = filtered.reduce((s, m) => Math.max(s, m.contextLength), 0);
+    const avgIn = filtered.reduce((s, m) => s + m.inputPricePerMTok, 0) / Math.max(1, filtered.length);
+    const avgOut = filtered.reduce((s, m) => s + m.outputPricePerMTok, 0) / Math.max(1, filtered.length);
+    return { reviewed, approved, totalContext, avgIn, avgOut };
+  }, [filtered]);
+
+  const categoryDist = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of models) {
+      for (const c of m.capabilities) {
+        map.set(c, (map.get(c) ?? 0) + 1);
+      }
+    }
+    const palette = ["#7c6cff", "#22d3ee", "#a78bfa", "#fbbf24", "#34d399", "#f87171", "#60a5fa", "#f472b6", "#fb923c"];
+    return Array.from(map.entries()).map(([label, value], i) => ({
+      label,
+      value,
+      color: palette[i % palette.length]
+    }));
+  }, [models]);
+
+  function toggleSelect(id: string) {
+    setSelected((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
+
+  function clearFilters() {
+    setQuery("");
+    setProvider("all");
+    setOpenSource("all");
+    setPricing("all");
+    setStatus("all");
+    setShowArchived(false);
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        greeting="Welcome back, Abdar"
+        title="Model Library"
+        description="Browse, filter, and govern available models across providers."
+        actions={
+          <>
+            <button className="btn-secondary">
+              <RefreshCcw size={14} /> Refresh Models
+            </button>
+            <Link
+              href={
+                selected.size >= 2
+                  ? `/arena?models=${Array.from(selected).join(",")}`
+                  : "/arena"
+              }
+              className={cn("btn-primary", selected.size < 2 && "opacity-60")}
+            >
+              <GitBranch size={14} /> Compare Selected
+            </Link>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-12 gap-6">
+        {/* Filters + summary cards */}
+        <section className="col-span-12 lg:col-span-9 space-y-4">
+          <div className="panel p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+                />
+                <input
+                  className="input pl-9"
+                  placeholder="Filter models..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+              <select className="input w-auto" value={provider} onChange={(e) => setProvider(e.target.value)}>
+                <option value="all">All Providers</option>
+                {providers.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              <select className="input w-auto" value={openSource} onChange={(e) => setOpenSource(e.target.value)}>
+                <option value="all">Open + Closed</option>
+                <option value="open">Open-source</option>
+                <option value="closed">Closed-source</option>
+              </select>
+              <select className="input w-auto" value={pricing} onChange={(e) => setPricing(e.target.value)}>
+                <option value="all">Free + Paid</option>
+                <option value="free">Free only</option>
+                <option value="paid">Paid only</option>
+              </select>
+              <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="all">Any Status</option>
+                <option value="approved">Approved</option>
+                <option value="conditional">Conditional</option>
+                <option value="rejected">Rejected</option>
+                <option value="retest">Retest</option>
+                <option value="specialized">Specialized</option>
+                <option value="unreviewed">Unreviewed</option>
+              </select>
+              <label className="flex items-center gap-2 text-xs text-text-secondary">
+                <input
+                  type="checkbox"
+                  checked={showArchived}
+                  onChange={(e) => setShowArchived(e.target.checked)}
+                  className="accent-brand-violet"
+                />
+                Show archived
+              </label>
+              <button onClick={clearFilters} className="btn-ghost">
+                <X size={12} /> Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <SummaryStat label="Total Models" value={models.length.toString()} sub="catalog" />
+            <SummaryStat label="Filtered Results" value={filtered.length.toString()} sub={`${stats.approved} approved`} accent />
+            <SummaryStat label="Max Context" value={`${(stats.totalContext / 1000).toFixed(0)}K`} sub="tokens" />
+            <SummaryStat
+              label="Avg In / Out Price"
+              value={`${formatCurrency(stats.avgIn)} / ${formatCurrency(stats.avgOut)}`}
+              sub="per M tokens"
+            />
+          </div>
+
+          {/* Table */}
+          <div className="panel overflow-hidden">
+            <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_64px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[10px] uppercase tracking-wider text-text-muted">
+              <span></span>
+              <span>Model</span>
+              <span>Type</span>
+              <span>Context</span>
+              <span>Price (in / out)</span>
+              <span>Capabilities</span>
+              <span>Score</span>
+              <span>Status</span>
+              <span></span>
+            </div>
+            <div className="divide-y divide-border-subtle/60">
+              {filtered.map((m) => (
+                <ModelRow
+                  key={m.id}
+                  m={m}
+                  selected={selected.has(m.id)}
+                  onSelect={() => toggleSelect(m.id)}
+                  onFavorite={() => toggleFavorite(m.id)}
+                />
+              ))}
+              {filtered.length === 0 && (
+                <div className="px-4 py-8 text-center text-sm text-text-muted">
+                  No models match those filters.
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Right rail */}
+        <aside className="col-span-12 lg:col-span-3 space-y-4">
+          <div className="panel p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <IconBadge tone="violet"><GitBranch size={14} /></IconBadge>
+              <span className="text-sm font-medium text-text-primary">Selected for battle</span>
+            </div>
+            {selected.size === 0 ? (
+              <div className="rounded-xl border border-dashed border-border bg-bg-base/40 p-6 text-center text-xs text-text-muted">
+                No models selected.
+                <br />Pick 2+ to compare.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {Array.from(selected).map((id) => {
+                  const m = models.find((x) => x.id === id);
+                  if (!m) return null;
+                  return (
+                    <div key={id} className="flex items-center justify-between rounded-lg bg-bg-elevated/60 px-3 py-2 text-xs">
+                      <span className="truncate text-text-primary">{m.name}</span>
+                      <button onClick={() => toggleSelect(id)} className="text-text-muted hover:text-status-danger">
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+                <Link
+                  href={`/arena?models=${Array.from(selected).join(",")}`}
+                  className="btn-primary w-full mt-2"
+                >
+                  Open in Battle Arena
+                </Link>
+              </div>
+            )}
+          </div>
+
+          <div className="panel p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <IconBadge tone="cyan"><Filter size={14} /></IconBadge>
+              <span className="text-sm font-medium text-text-primary">Library overview</span>
+            </div>
+            <ul className="space-y-2 text-xs">
+              <Row label="Providers" value={providers.length} />
+              <Row label="Open-source" value={models.filter((m) => m.openSource).length} />
+              <Row label="Free models" value={models.filter((m) => m.free).length} />
+              <Row label="Favorites" value={models.filter((m) => m.favorite).length} />
+              <Row label="Reviewed" value={stats.reviewed} />
+              <Row label="Approved" value={stats.approved} accent />
+            </ul>
+          </div>
+
+          <div className="panel p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <IconBadge tone="amber"><Layers size={14} /></IconBadge>
+              <span className="text-sm font-medium text-text-primary">Modality breakdown</span>
+            </div>
+            <div className="flex items-center gap-4">
+              <Donut
+                size={120}
+                thickness={18}
+                data={categoryDist}
+                centerLabel={
+                  <>
+                    <div className="text-[10px] text-text-muted">Models</div>
+                    <div className="text-lg font-semibold text-text-primary">{models.length}</div>
+                  </>
+                }
+              />
+              <div className="flex-1 space-y-1.5">
+                {categoryDist.slice(0, 5).map((c) => (
+                  <div key={c.label} className="flex items-center gap-2 text-[11px]">
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: c.color }} />
+                    <span className="flex-1 capitalize text-text-secondary">{c.label}</span>
+                    <span className="text-text-muted">{c.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function SummaryStat({
+  label,
+  value,
+  sub,
+  accent = false
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  accent?: boolean;
+}) {
+  return (
+    <div className={cn("panel p-4", accent && "border-brand-violet/40")}>
+      <div className="text-[10px] uppercase tracking-wider text-text-muted">{label}</div>
+      <div className={cn("mt-1 text-2xl font-semibold", accent ? "text-gradient" : "text-text-primary")}>
+        {value}
+      </div>
+      {sub && <div className="text-[11px] text-text-muted">{sub}</div>}
+    </div>
+  );
+}
+
+function Row({ label, value, accent = false }: { label: string; value: number | string; accent?: boolean }) {
+  return (
+    <li className="flex items-center justify-between rounded-md px-1 py-0.5">
+      <span className="text-text-muted">{label}</span>
+      <span className={cn("font-semibold", accent ? "text-status-success" : "text-text-primary")}>
+        {value}
+      </span>
+    </li>
+  );
+}
+
+function ModelRow({
+  m,
+  selected,
+  onSelect,
+  onFavorite
+}: {
+  m: Model;
+  selected: boolean;
+  onSelect: () => void;
+  onFavorite: () => void;
+}) {
+  const capChip: Record<string, string> = {
+    text: "chip",
+    code: "chip-violet",
+    vision: "chip-cyan",
+    reasoning: "chip-amber",
+    "long-context": "chip-green",
+    summarization: "chip",
+    translation: "chip-rose",
+    structured: "chip-cyan",
+    tools: "chip-violet"
+  };
+  return (
+    <div className="grid grid-cols-[28px_2fr_0.7fr_0.7fr_0.9fr_1.4fr_0.8fr_0.7fr_64px] items-center gap-3 px-4 py-3 text-sm transition hover:bg-bg-hover/40">
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={onSelect}
+        className="h-4 w-4 accent-brand-violet"
+      />
+      <Link href={`/models/${m.id}`} className="flex min-w-0 items-center gap-2.5">
+        <ProviderLogo provider={m.provider} size={32} />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium text-text-primary">{m.name}</span>
+            {m.favorite && (
+              <Star size={12} className="fill-status-warning text-status-warning" />
+            )}
+          </div>
+          <div className="truncate text-[11px] text-text-muted">{m.provider} · {m.modelId.split("/").pop()}</div>
+        </div>
+      </Link>
+      <div>
+        {m.openSource ? (
+          <span className="chip-green text-[10px]">Open</span>
+        ) : (
+          <span className="chip text-[10px]">Closed</span>
+        )}
+      </div>
+      <div className="text-xs text-text-secondary">
+        {(m.contextLength / 1000).toFixed(0)}K
+      </div>
+      <div className="text-xs text-text-secondary whitespace-nowrap">
+        {m.free ? (
+          <span className="chip-cyan text-[10px]">Free</span>
+        ) : (
+          <span>
+            {formatCurrency(m.inputPricePerMTok)} <span className="text-text-muted">/</span>{" "}
+            {formatCurrency(m.outputPricePerMTok)}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {m.capabilities.slice(0, 4).map((c) => (
+          <span key={c} className={cn(capChip[c] ?? "chip", "text-[10px] capitalize")}>{c}</span>
+        ))}
+        {m.capabilities.length > 4 && (
+          <span className="chip text-[10px]">+{m.capabilities.length - 4}</span>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <Stars value={m.avgScore} size={10} />
+        <span className="text-xs font-semibold text-text-primary">
+          {m.avgScore > 0 ? m.avgScore.toFixed(1) : "—"}
+        </span>
+      </div>
+      <div>
+        <span className={cn(STATUS_COLORS[m.decisionStatus], "text-[10px] capitalize")}>
+          {m.decisionStatus}
+        </span>
+      </div>
+      <div className="flex items-center justify-end gap-1">
+        <button
+          onClick={onFavorite}
+          className="rounded-md p-1 text-text-muted transition hover:bg-bg-hover hover:text-status-warning"
+          aria-label="Toggle favorite"
+        >
+          {m.favorite ? <Star size={14} className="fill-status-warning text-status-warning" /> : <StarOff size={14} />}
+        </button>
+        <Sparkline
+          data={seededSeries(`row-${m.id}`, 8)}
+          width={40}
+          height={16}
+          color="#7c6cff"
+        />
+      </div>
+    </div>
+  );
+}
